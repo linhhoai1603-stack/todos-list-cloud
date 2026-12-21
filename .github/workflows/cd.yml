@@ -22,33 +22,9 @@ jobs:
 
   release:
     needs: checks
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
     permissions:
       contents: read
       id-token: write
-    env:
-      AWS_REGION: us-east-1
-      CLUSTER: todoapp-dev
-      ROLE: ${{ vars.AWS_ROLE_ARN }}
-      PUBLISH_ONLY: ${{ inputs.publish_only }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Check required AWS settings
-        run: |
-          test -n "$ROLE" || { echo "::error::Set AWS_ROLE_ARN in repository variables"; exit 1; }
-          test "$(git ls-remote https://github.com/$GITHUB_REPOSITORY.git refs/heads/main | cut -f1)" = "$GITHUB_SHA"
-      - name: Build ARM64 images
-        run: |
-          docker build --platform linux/arm64 --provenance=false -f backend/Dockerfile.arm64 -t backend:release backend
-          docker build --platform linux/arm64 --provenance=false --build-arg VITE_API_URL=/api -t frontend:release frontend
-      - name: Assume deployment role via GitHub OIDC
-        uses: aws-actions/configure-aws-credentials@cabfdba3510de1431bac9dba27511d97497fc100 # v5
-        with:
-          role-to-assume: ${{ env.ROLE }}
-          aws-region: ${{ env.AWS_REGION }}
-          role-session-name: todo-${{ github.run_id }}
-      - name: Publish immutable images and deploy if requested
-        run: bash scripts/release.sh
+    uses: ./.github/workflows/release.yml
+    with:
+      publish_only: ${{ inputs.publish_only }}

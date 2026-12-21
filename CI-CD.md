@@ -1,6 +1,8 @@
 # GitHub Actions cho todos-list-cloud
 
-CI tự chạy khi push lên main hoặc mở và cập nhật PR vào main. Hai job kiểm tra Terraform và build Docker Compose, chạy test Rust, TypeScript, CRUD, health và cache Redis. Runner tạo .env tạm bằng scripts/init-env.mjs. CI không cần quyền AWS.
+CI kiểm tra Terraform, build Docker Compose, chạy test Rust, TypeScript, CRUD, health và cache Redis. Runner tạo .env tạm bằng scripts/init-env.mjs. PR chỉ chạy kiểm thử. Khi push lên main và cả hai job thành công, CI tự build ARM64 và push hai image ECR với tag Git SHA đầy đủ. Chỉ job publish dùng OIDC. Chạy CI thủ công chỉ kiểm thử.
+
+Đặt enable_github_ci = true trong terraform.tfvars và giữ giá trị này khi bật CD. Biến GitHub Actions ECR_ROLE_ARN chứa ARN role publisher chỉ có quyền ECR. Nếu chỉ cần khởi tạo phần này lần đầu, dùng Terraform plan với -target=module.ecr và -target=aws_iam_role_policy.publish, kiểm tra rồi apply plan đã lưu. Giữ state để quản lý và dọn tài nguyên sau này. Mỗi repo giữ 5 image mới nhất và có thể phát sinh phí lưu trữ.
 
 ## Chuẩn bị CD một lần
 
