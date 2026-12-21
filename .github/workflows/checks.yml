@@ -26,6 +26,8 @@ jobs:
         run: node scripts/changes.mjs
       - name: Scan tracked files for secrets
         run: docker run --rm -v "$PWD:/src:ro" zricethezav/gitleaks:v8.24.2 dir /src --redact --no-banner
+      - name: Verify release behavior without credentials
+        run: bash scripts/test-release.sh
 
   terraform:
     needs: paths
@@ -45,6 +47,8 @@ jobs:
           terraform -chdir=terraform validate
           terraform -chdir=terraform/state init -backend=false -lockfile=readonly -input=false
           terraform -chdir=terraform/state validate
+          terraform -chdir=terraform/modules/service init -backend=false -lockfile=readonly -input=false
+          terraform -chdir=terraform/modules/service test
       - uses: terraform-linters/setup-tflint@6e87008f9dd1fe3e34e66aca6c97b4a69f72a7f4
       - run: tflint --chdir=terraform --minimum-failure-severity=error
       - uses: bridgecrewio/checkov-action@172e92467db810283fc976574dcdd08a704bc432

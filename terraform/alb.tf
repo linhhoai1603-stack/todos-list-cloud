@@ -5,7 +5,7 @@ resource "aws_lb" "app" {
   drop_invalid_header_fields = true
   security_groups            = [aws_security_group.app["alb"].id]
   subnets                    = var.public_subnet_ids
-  enable_deletion_protection = var.environment == "prod"
+  enable_deletion_protection = contains(["prod", "production"], var.environment)
 }
 resource "aws_lb_target_group" "app" {
   for_each             = local.ports
@@ -33,8 +33,15 @@ resource "aws_lb_listener" "web" {
   certificate_arn   = var.certificate_arn
   ssl_policy        = local.tls ? "ELBSecurityPolicy-TLS13-1-2-2021-06" : null
   default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.app["frontend"].arn
+    type             = var.blue_green ? "fixed-response" : "forward"
+    target_group_arn = var.blue_green ? null : aws_lb_target_group.app["frontend"].arn
+    dynamic "fixed_response" {
+      for_each = var.blue_green ? [1] : []
+      content {
+        content_type = "text/plain"
+        status_code  = "404"
+      }
+    }
   }
 }
 resource "aws_lb_listener" "redirect" {
@@ -52,6 +59,7 @@ resource "aws_lb_listener" "redirect" {
   }
 }
 resource "aws_lb_listener_rule" "api" {
+  count        = var.blue_green ? 0 : 1
   listener_arn = aws_lb_listener.web.arn
   priority     = 10
   action {
@@ -61,6 +69,10 @@ resource "aws_lb_listener_rule" "api" {
   condition {
     path_pattern { values = ["/api", "/api/*", "/health", "/live"] }
   }
+}
+moved {
+  from = aws_lb_listener_rule.api
+  to   = aws_lb_listener_rule.api[0]
 }
 locals {
   origin = local.tls ? "https://${var.https_hostname}" : "http://${aws_lb.app.dns_name}"

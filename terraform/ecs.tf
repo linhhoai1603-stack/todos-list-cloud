@@ -18,16 +18,23 @@ data "aws_ecr_image" "release" {
 }
 
 module "service" {
-  for_each        = local.ports
-  source          = "./modules/service"
-  region          = var.region
-  name            = "${local.name}-${each.key}"
-  cluster         = aws_ecs_cluster.app.arn
-  container       = each.key
-  port            = each.value
-  target          = aws_lb_target_group.app[each.key].arn
-  image           = local.enabled[each.key] ? "${local.registry_urls[each.key]}@${data.aws_ecr_image.release[each.key].image_digest}" : "${local.registry_urls[each.key]}:${local.tags[each.key]}"
-  enabled         = local.enabled[each.key]
+  for_each    = local.ports
+  source      = "./modules/service"
+  region      = var.region
+  name        = "${local.name}-${each.key}"
+  cluster     = aws_ecs_cluster.app.arn
+  container   = each.key
+  port        = each.value
+  target      = aws_lb_target_group.app[each.key].arn
+  image       = local.enabled[each.key] ? "${local.registry_urls[each.key]}@${data.aws_ecr_image.release[each.key].image_digest}" : "${local.registry_urls[each.key]}:${local.tags[each.key]}"
+  enabled     = local.enabled[each.key]
+  replicas    = var.environment == "production" ? 2 : 1
+  alarm_names = [for alarm in aws_cloudwatch_metric_alarm.release : alarm.alarm_name]
+  traffic = var.blue_green ? {
+    alternate = aws_lb_target_group.green[each.key].arn
+    rule      = aws_lb_listener_rule.traffic[each.key].arn
+    role      = aws_iam_role.traffic[0].arn
+  } : null
   execution_role  = aws_iam_role.execution[each.key].arn
   task_role       = aws_iam_role.task.arn
   architecture    = var.architecture
@@ -44,6 +51,7 @@ module "service" {
     for key in ["DATABASE_URL", "REDIS_URL"] : key => "${aws_secretsmanager_secret.connections.arn}:${key}::"
   } : {}
   depends_on = [
+    aws_iam_role_policy_attachment.traffic,
     aws_lb_listener_rule.api, aws_iam_role_policy_attachment.execution,
     aws_iam_role_policy.backend_secrets, aws_secretsmanager_secret_version.connections,
     aws_vpc_endpoint.interface, aws_security_group_rule.tasks_from_alb,

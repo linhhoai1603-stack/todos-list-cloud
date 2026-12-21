@@ -42,15 +42,33 @@ resource "aws_ecs_service" "service" {
   name                              = var.name
   cluster                           = var.cluster
   task_definition                   = aws_ecs_task_definition.service.arn
-  desired_count                     = var.enabled ? 1 : 0
+  desired_count                     = var.enabled ? var.replicas : 0
   launch_type                       = "FARGATE"
   platform_version                  = "1.4.0"
   health_check_grace_period_seconds = 45
   wait_for_steady_state             = true
   propagate_tags                    = "SERVICE"
-  deployment_circuit_breaker {
-    enable   = true
-    rollback = true
+  dynamic "deployment_circuit_breaker" {
+    for_each = var.traffic == null ? [1] : []
+    content {
+      enable   = true
+      rollback = true
+    }
+  }
+  dynamic "deployment_configuration" {
+    for_each = var.traffic == null ? [] : [1]
+    content {
+      strategy             = "BLUE_GREEN"
+      bake_time_in_minutes = 5
+    }
+  }
+  dynamic "alarms" {
+    for_each = length(var.alarm_names) > 0 ? [1] : []
+    content {
+      enable      = true
+      rollback    = true
+      alarm_names = var.alarm_names
+    }
   }
   network_configuration {
     subnets          = var.subnets
@@ -58,13 +76,21 @@ resource "aws_ecs_service" "service" {
     assign_public_ip = false
   }
   load_balancer {
+    dynamic "advanced_configuration" {
+      for_each = var.traffic == null ? [] : [var.traffic]
+      content {
+        alternate_target_group_arn = advanced_configuration.value.alternate
+        production_listener_rule   = advanced_configuration.value.rule
+        role_arn                   = advanced_configuration.value.role
+      }
+    }
     target_group_arn = var.target
     container_name   = var.container
     container_port   = var.port
   }
   timeouts {
-    create = "10m"
-    update = "10m"
+    create = "25m"
+    update = "25m"
   }
 }
 output "name" { value = aws_ecs_service.service.name }

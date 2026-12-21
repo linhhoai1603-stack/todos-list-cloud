@@ -27,3 +27,12 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: us-east-1
       - run: bash scripts/release.sh
+      - name: Verify application before promoting
+        env:
+          URL: ${{ vars.APP_URL }}
+        run: |
+          [[ "$URL" == https://* || "$URL" == http://* ]]
+          curl --fail --silent --show-error --max-time 15 "$URL/health" | jq -e '.postgres == true and .redis == true'
+          curl --fail --silent --show-error --max-time 15 "$URL/" -o "$RUNNER_TEMP/index.html"
+          grep -q 'id="root"' "$RUNNER_TEMP/index.html"
+          echo "Verified frontend, PostgreSQL and cache in ${{ inputs.target }}" >> "$GITHUB_STEP_SUMMARY"
