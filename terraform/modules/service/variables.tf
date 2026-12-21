@@ -13,3 +13,19 @@ variable "subnets" { type = set(string) }
 variable "security_groups" { type = list(string) }
 variable "environment" { type = map(string) }
 variable "secrets" { type = map(string) }
+variable "traffic" {
+  type = object({
+    alternate = string
+    rule      = string
+    role      = string
+  })
+  default = null
+}
+variable "alarm_names" {
+  type    = list(string)
+  default = []
+}
+variable "replicas" {
+  type    = number
+  default = 1
+}

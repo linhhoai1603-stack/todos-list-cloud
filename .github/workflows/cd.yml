@@ -57,6 +57,18 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     steps:
+      - name: Optional Slack notification
+        if: vars.SLACK_ENABLED == 'true'
+        continue-on-error: true
+        env:
+          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}
+          RESULTS: ${{ toJSON(needs) }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          [[ "$WEBHOOK" == https://hooks.slack.com/services/* ]]
+          status=$(jq -r --arg target "$TARGET" '.[$target].result' <<< "$RESULTS")
+          jq -n --arg text "$GITHUB_REPOSITORY $GITHUB_SHA · $TARGET $status · $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" '{text:$text}' |
+            curl --fail --silent --show-error --max-time 10 -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK"
       - env:
           RESULTS: ${{ toJSON(needs) }}
         run: |

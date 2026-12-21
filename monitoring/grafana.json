@@ -1,0 +1,116 @@
+{
+  "title": "Daylist · ALB",
+  "uid": "daylist-alb",
+  "schemaVersion": 39,
+  "refresh": "1m",
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "alb",
+        "type": "textbox",
+        "label": "ALB dimension",
+        "query": "app/replace/with-output",
+        "current": {
+          "text": "app/replace/with-output",
+          "value": "app/replace/with-output"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Target 5xx",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 9
+      },
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "daylist-cloudwatch"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "region": "us-east-1",
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "HTTPCode_Target_5XX_Count",
+          "statistic": "Sum",
+          "dimensions": {
+            "LoadBalancer": "$alb"
+          },
+          "period": "60",
+          "queryMode": "Metrics",
+          "matchExact": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "p95 response time",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 9
+      },
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "daylist-cloudwatch"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "region": "us-east-1",
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "TargetResponseTime",
+          "statistic": "p95",
+          "dimensions": {
+            "LoadBalancer": "$alb"
+          },
+          "period": "60",
+          "queryMode": "Metrics",
+          "matchExact": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Requests",
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 9
+      },
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "daylist-cloudwatch"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "region": "us-east-1",
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "RequestCount",
+          "statistic": "Sum",
+          "dimensions": {
+            "LoadBalancer": "$alb"
+          },
+          "period": "60",
+          "queryMode": "Metrics",
+          "matchExact": true
+        }
+      ]
+    }
+  ]
+}
