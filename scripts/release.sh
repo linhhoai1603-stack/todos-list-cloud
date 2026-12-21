@@ -7,8 +7,10 @@ registry="$account.dkr.ecr.$AWS_REGION.amazonaws.com"
 declare -A repos=([frontend]=todo-frontend-react [backend]=todo-backend-rust)
 declare -A images
 aws ecr describe-repositories --repository-names "${repos[@]}" >/dev/null
-aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
-trap 'docker logout "$registry" >/dev/null' EXIT
+if [[ "$PUBLISH_ONLY" == true ]]; then
+  aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+  trap 'docker logout "$registry" >/dev/null' EXIT
+fi
 
 for app in backend frontend; do
   repo=${repos[$app]}
@@ -19,6 +21,10 @@ for app in backend frontend; do
   }
   sha=$(digest)
   if [[ "$sha" == None ]]; then
+    if [[ "$PUBLISH_ONLY" != true ]]; then
+      echo "::error::Missing $tag. Wait for CI to publish this commit."
+      exit 1
+    fi
     docker tag "$app:release" "$tag"
     docker push "$tag"
     sha=$(digest)
@@ -48,9 +54,23 @@ for app in backend frontend; do
   new=$(aws ecs register-task-definition --cli-input-json "$definition" \
     --query taskDefinition.taskDefinitionArn --output text)
   aws ecs update-service --cluster "$CLUSTER" --service "$service" --task-definition "$new" >/dev/null
-  aws ecs wait services-stable --cluster "$CLUSTER" --services "$service"
-  describe | jq -e --arg arn "$new" '
-    .taskDefinition == $arn and .runningCount == .desiredCount and .runningCount > 0
-    and .deployments[0].rolloutState == "COMPLETED"' >/dev/null
+  echo "Waiting for $service revision ${new##*:}"
+  for attempt in {1..60}; do
+    state=$(describe)
+    if jq -e --arg arn "$new" '
+      .taskDefinition == $arn and .runningCount == .desiredCount and .runningCount > 0
+      and .pendingCount == 0 and (.deployments | length) == 1
+      and .deployments[0].taskDefinition == $arn
+      and .deployments[0].rolloutState == "COMPLETED"' <<< "$state" >/dev/null; then
+      break
+    fi
+    jq -r '.deployments[] | [.status,.rolloutState,.runningCount,.taskDefinition] | @tsv' <<< "$state"
+    if (( attempt == 60 )) || jq -e --arg arn "$new" '
+      any(.deployments[]; .taskDefinition == $arn and .rolloutState == "FAILED")' <<< "$state" >/dev/null; then
+      echo "::error::$service failed to stabilize on $new"
+      exit 1
+    fi
+    sleep 15
+  done
   echo "- $service deployed $new" >> "$GITHUB_STEP_SUMMARY"
 done

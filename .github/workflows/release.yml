@@ -36,6 +36,7 @@ jobs:
           test -n "$ROLE" || { echo "::error::Set the corresponding role ARN in repository variables"; exit 1; }
           test "$(git ls-remote https://github.com/$GITHUB_REPOSITORY.git refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - name: Build ARM64 images
+        if: inputs.publish_only
         run: |
           docker build --platform linux/arm64 --provenance=false -f backend/Dockerfile.arm64 -t backend:release backend
           docker build --platform linux/arm64 --provenance=false --build-arg VITE_API_URL=/api -t frontend:release frontend
