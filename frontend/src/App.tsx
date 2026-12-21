@@ -224,7 +224,8 @@ export default function App() {
               aria-label="Việc mới"
               aria-invalid={missingTitle}
               aria-describedby={missingTitle ? 'title-error' : undefined}
-              placeholder="Nhập việc cần làm…"
+              placeholder="Nhập việc rồi nhấn Enter"
+              enterKeyHint="done"
               className="h-11 min-w-0 flex-1 placeholder:text-muted focus-visible:outline-none"
               value={title}
               onChange={(e) => {
