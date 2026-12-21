@@ -136,6 +136,7 @@ export default function App() {
   const [items, setItems] = useState<Todo[]>([])
   const [filter, setFilter] = useState<Filter>('All')
   const [title, setTitle] = useState('')
+  const [search, setSearch] = useState('')
   const titleInput = useRef<HTMLInputElement>(null)
   const [missingTitle, setMissingTitle] = useState(false)
   const [ready, setReady] = useState(false)
@@ -188,13 +189,18 @@ export default function App() {
       const task = await api.create(title.trim())
       setItems((prev) => [task, ...prev])
       setTitle('')
+      setSearch('')
       if (filter === 'Completed') setFilter('All')
     }, 'Đã thêm việc.')
   }
 
+  const query = search.trim().toLocaleLowerCase('vi')
   const done = items.filter((t) => t.completed).length
   const counts = { All: items.length, Active: items.length - done, Completed: done }
-  const visible = items.filter((t) => filter === 'All' || t.completed === (filter === 'Completed'))
+  const visible = items.filter((t) =>
+    (filter === 'All' || t.completed === (filter === 'Completed')) &&
+    t.title.toLocaleLowerCase('vi').includes(query),
+  )
   const date = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' })
 
   return (
@@ -245,6 +251,12 @@ export default function App() {
           )}
         </form>
         <section className="panel">
+          <div className="flex items-center gap-3 border-b border-line px-5 py-3">
+            <input type="search" aria-label="Tìm công việc" placeholder="Tìm theo tên công việc…"
+              className="min-w-0 flex-1 py-1 text-sm placeholder:text-muted"
+              value={search} onChange={(event) => setSearch(event.target.value)} />
+            {query && <span role="status" className="text-xs text-muted">{visible.length} kết quả</span>}
+          </div>
           <div
             className="flex justify-between gap-1 border-b border-line px-2 py-3 sm:justify-start sm:gap-3 sm:px-5"
             role="group"
@@ -257,7 +269,7 @@ export default function App() {
                 onClick={() => setFilter(key)}
                 className="flex items-center gap-1 rounded-xl px-2 py-2.5 text-xs font-semibold text-muted hover:bg-[#f3f8f5] aria-pressed:bg-mint aria-pressed:text-pine sm:gap-2 sm:px-4 sm:text-sm"
               >
-                {key}
+                {{ All: 'Tất cả', Active: 'Cần làm', Completed: 'Đã xong' }[key]}
                 <span className="rounded-full px-1 text-[11px] tabular-nums sm:text-xs">
                   {counts[key]}
                 </span>
@@ -289,6 +301,11 @@ export default function App() {
                 />
               ))}
             </ul>
+          ) : query ? (
+            <div className="p-8 text-center">
+              <p>Không tìm thấy việc phù hợp trong nhóm này.</p>
+              <button type="button" className="mt-3 font-semibold text-pine" onClick={() => setSearch('')}>Xóa tìm kiếm</button>
+            </div>
           ) : (
             <div className="flex flex-col items-center px-6 py-12 text-center">
               <EmptyList />
