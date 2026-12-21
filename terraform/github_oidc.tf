@@ -16,7 +16,7 @@ resource "aws_iam_openid_connect_provider" "github" {
 resource "aws_iam_role" "github" {
   count              = var.enable_github_cd ? 1 : 0
   name               = "${local.name}-github"
-  assume_role_policy = local.github_trust
+  assume_role_policy = replace(local.github_trust, ":ref:refs/heads/main", ":environment:${var.environment}")
 }
 
 resource "aws_iam_role_policy" "release" {
@@ -28,12 +28,12 @@ resource "aws_iam_role_policy" "release" {
     Statement = [
       {
         Effect   = "Allow"
-        Action   = ["ecr:GetAuthorizationToken", "ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"]
+        Action   = ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"]
         Resource = "*"
       },
       {
         Effect   = "Allow"
-        Action   = ["ecr:DescribeRepositories", "ecr:BatchGetImage", "ecr:BatchCheckLayerAvailability", "ecr:GetDownloadUrlForLayer", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage"]
+        Action   = ["ecr:DescribeRepositories", "ecr:BatchGetImage"]
         Resource = [for repo in var.repositories : "arn:aws:ecr:${var.region}:${var.account_id}:repository/${repo}"]
       },
       {

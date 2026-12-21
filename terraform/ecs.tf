@@ -26,7 +26,7 @@ module "service" {
   container       = each.key
   port            = each.value
   target          = aws_lb_target_group.app[each.key].arn
-  image           = local.enabled[each.key] ? "${module.ecr.urls[each.key]}@${data.aws_ecr_image.release[each.key].image_digest}" : "${module.ecr.urls[each.key]}:${local.tags[each.key]}"
+  image           = local.enabled[each.key] ? "${local.registry_urls[each.key]}@${data.aws_ecr_image.release[each.key].image_digest}" : "${local.registry_urls[each.key]}:${local.tags[each.key]}"
   enabled         = local.enabled[each.key]
   execution_role  = aws_iam_role.execution[each.key].arn
   task_role       = aws_iam_role.task.arn

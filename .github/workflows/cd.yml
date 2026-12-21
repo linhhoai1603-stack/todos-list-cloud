@@ -2,30 +2,66 @@ name: Deploy to ECS
 on:
   workflow_dispatch:
     inputs:
-      publish_only:
-        description: "Only publish ARM64 images to ECR (first deployment)"
-        type: boolean
-        default: true
+      target:
+        type: choice
+        options: [publish, dev, staging, production]
         required: true
-
+        description: Promote the same pair of images up to this environment
 permissions:
   contents: read
-
 concurrency:
   group: todo-aws-deploy
   cancel-in-progress: false
-
 jobs:
   checks:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/checks.yml
-
-  release:
+  publish:
     needs: checks
-    if: (inputs.publish_only && vars.ECR_ROLE_ARN != '') || (!inputs.publish_only && vars.AWS_ROLE_ARN != '')
+    if: inputs.target == 'publish' && vars.ECR_ROLE_ARN != ''
     permissions:
       contents: read
       id-token: write
     uses: ./.github/workflows/release.yml
     with:
-      publish_only: ${{ inputs.publish_only }}
+      publish_only: true
+  dev:
+    needs: checks
+    if: vars.DEPLOY_ENABLED == 'true' && (inputs.target != 'publish')
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      target: dev
+  staging:
+    needs: dev
+    if: vars.DEPLOY_ENABLED == 'true' && (inputs.target == 'staging' || inputs.target == 'production')
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      target: staging
+  production:
+    needs: staging
+    if: vars.DEPLOY_ENABLED == 'true' && (inputs.target == 'production')
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      target: production
+  summary:
+    needs: [checks, publish, dev, staging, production]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "- \(.key) — \(.value.result)"' <<< "$RESULTS" >> "$GITHUB_STEP_SUMMARY"
+          jq -e --arg target "${{ inputs.target }}" '.[$target].result == "success"' <<< "$RESULTS" || {
+            echo "::error::Requested stage failed or is disabled. Check deployment variables."
+            exit 1
+          }

@@ -28,6 +28,10 @@ for app in backend frontend; do
     docker tag "$app:release" "$tag"
     docker push "$tag"
     sha=$(digest)
+    tree="src-$(git rev-parse "HEAD:$app")"
+    manifest=$(aws ecr batch-get-image --repository-name "$repo" --image-ids "imageTag=$GITHUB_SHA" \
+      --query 'images[0].imageManifest' --output text)
+    aws ecr put-image --repository-name "$repo" --image-tag "$tree" --image-manifest "$manifest" >/dev/null
   fi
   [[ "$sha" =~ ^sha256:[a-f0-9]{64}$ ]]
   images[$app]="$registry/$repo@$sha"

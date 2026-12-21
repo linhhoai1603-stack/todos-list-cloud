@@ -1,0 +1,65 @@
+name: Infrastructure
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        options: [dev, staging, production]
+        required: true
+  schedule:
+    - cron: '15 2 * * 1'
+permissions:
+  contents: read
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main' && vars.TF_PLAN_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.target || 'dev' }}
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: 1.13.5
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@56679e1868ea189f7c467cc2e6a5aa126e4a9ec4
+        with:
+          role-to-assume: ${{ vars.TF_PLAN_ROLE_ARN }}
+          aws-region: us-east-1
+      - uses: infracost/actions/setup@e9d6e6cd65e168e76b0de50ff9957d2fe8bb1832
+        if: vars.INFRACOST_ENABLED == 'true'
+        with:
+          api-key: ${{ secrets.INFRACOST_API_KEY }}
+      - name: Read isolated state and summarize changes
+        env:
+          BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TARGET: ${{ inputs.target || 'dev' }}
+          CONFIG: ${{ secrets.TFVARS_JSON }}
+          TF_VAR_database_password: ${{ secrets.RDS_PASSWORD }}
+          COST: ${{ vars.INFRACOST_ENABLED }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f ci.auto.tfvars.json ci.plan ci.log' EXIT
+          printf '%s' "$CONFIG" > ci.auto.tfvars.json
+          jq -e --arg target "$TARGET" '.environment == $target' ci.auto.tfvars.json >/dev/null
+          printf 'terraform {\n  backend "s3" {}\n}\n' > ci_backend.tf
+          terraform init -input=false -lockfile=readonly -backend-config="bucket=$BUCKET" -backend-config="key=todo/$TARGET/terraform.tfstate" -backend-config=region=us-east-1 -backend-config=encrypt=true -backend-config=use_lockfile=true
+          status=0
+          terraform plan -input=false -no-color -detailed-exitcode -out=ci.plan >ci.log || status=$?
+          if [ "$status" = 1 ]; then exit 1; fi
+          if [ "$COST" = true ]; then
+            infracost breakdown --path . --format json | jq -r '"Monthly USD estimate: " + .totalMonthlyCost' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          terraform show -json ci.plan | jq -r '[.resource_changes[]?.change.actions | join("/")] | group_by(.)[] | "\(.[0]) × \(length)"' >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$status" == 2 ]]; then
+            echo "::error::Terraform drift detected"
+            exit 1
+          fi

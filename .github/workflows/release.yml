@@ -1,50 +1,72 @@
-name: Release ARM64
+name: Publish ARM64
 on:
   workflow_call:
     inputs:
       publish_only:
         type: boolean
         required: true
-
 permissions:
   contents: read
   id-token: write
-
 concurrency:
-  group: todo-aws-release
+  group: todo-ecr-publish
   cancel-in-progress: false
-
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.publish_only
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
-    permissions:
-      contents: read
-      id-token: write
     env:
       AWS_REGION: us-east-1
       CLUSTER: todoapp-dev
-      ROLE: ${{ vars[inputs.publish_only && 'ECR_ROLE_ARN' || 'AWS_ROLE_ARN'] }}
-      PUBLISH_ONLY: ${{ inputs.publish_only }}
+      PUBLISH_ONLY: 'true'
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Check required AWS settings
-        run: |
-          test -n "$ROLE" || { echo "::error::Set the corresponding role ARN in repository variables"; exit 1; }
-          test "$(git ls-remote https://github.com/$GITHUB_REPOSITORY.git refs/heads/main | cut -f1)" = "$GITHUB_SHA"
-      - name: Build ARM64 images
-        if: inputs.publish_only
-        run: |
-          docker build --platform linux/arm64 --provenance=false -f backend/Dockerfile.arm64 -t backend:release backend
-          docker build --platform linux/arm64 --provenance=false --build-arg VITE_API_URL=/api -t frontend:release frontend
-      - name: Assume deployment role via GitHub OIDC
-        uses: aws-actions/configure-aws-credentials@cabfdba3510de1431bac9dba27511d97497fc100 # v5
+      - uses: aws-actions/configure-aws-credentials@56679e1868ea189f7c467cc2e6a5aa126e4a9ec4
         with:
-          role-to-assume: ${{ env.ROLE }}
-          aws-region: ${{ env.AWS_REGION }}
-          role-session-name: todo-${{ github.run_id }}
-      - name: Publish immutable images and deploy if requested
-        run: bash scripts/release.sh
+          role-to-assume: ${{ vars.ECR_ROLE_ARN }}
+          aws-region: us-east-1
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - name: Identify reusable images by source tree
+        id: source
+        run: bash scripts/image-tags.sh
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        if: steps.source.outputs.backend == 'build'
+        with:
+          context: ./backend
+          file: backend/Dockerfile.arm64
+          platforms: linux/arm64
+          provenance: false
+          load: true
+          tags: backend:release
+          cache-from: type=gha,scope=arm-backend
+          cache-to: type=gha,scope=arm-backend,mode=max
+      - uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        if: steps.source.outputs.backend == 'build'
+        with:
+          image-ref: backend:release
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        if: steps.source.outputs.frontend == 'build'
+        with:
+          context: ./frontend
+          file: frontend/Dockerfile
+          platforms: linux/arm64
+          provenance: false
+          load: true
+          tags: frontend:release
+          build-args: VITE_API_URL=/api
+          cache-from: type=gha,scope=arm-frontend
+          cache-to: type=gha,scope=arm-frontend,mode=max
+      - uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        if: steps.source.outputs.frontend == 'build'
+        with:
+          image-ref: frontend:release
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - run: bash scripts/release.sh
