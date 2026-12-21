@@ -20,5 +20,7 @@ crash*.log
 /Infra.png
 *.tfstate.*
 *.key
+frontend/test-results/
+frontend/playwright-report/
 *.tar
 *.zip
