@@ -1,0 +1,22 @@
+FROM --platform=$BUILDPLATFORM rust:1-bookworm AS build
+RUN apt-get update && apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
+    && rustup target add aarch64-unknown-linux-gnu
+WORKDIR /app
+ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+COPY Cargo.toml Cargo.lock build.rs ./
+COPY migrations/ migrations/
+COPY src/ src/
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/app/target \
+    cargo test --locked --release && \
+    cargo build --locked --release --target aarch64-unknown-linux-gnu && \
+    cp target/aarch64-unknown-linux-gnu/release/todo-api /todo-api
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+    && curl -fsSL https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o /etc/ssl/certs/rds.pem \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin todo
+COPY --from=build /todo-api /usr/local/bin/todo-api
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/todo-api"]

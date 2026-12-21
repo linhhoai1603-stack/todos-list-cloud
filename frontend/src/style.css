@@ -1,0 +1,42 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Be Vietnam Pro', sans-serif;
+  --color-ink: #173d36;
+  --color-muted: #58716b;
+  --color-pine: #116b56;
+  --color-line: #e0e8e3;
+  --color-mint: #e1f4e9;
+}
+
+body {
+  background: #f6f8f5;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+button:disabled {
+  cursor: default;
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #239e79;
+  outline-offset: 2px;
+}
+@layer components {
+  .icon-btn {
+    @apply grid size-10 shrink-0 place-items-center rounded-xl text-muted hover:bg-mint hover:text-pine;
+  }
+  .primary {
+    @apply flex h-12 items-center justify-center gap-1.5 rounded-xl bg-pine px-4 text-sm font-semibold text-white hover:bg-[#0c5443];
+  }
+  .panel {
+    @apply overflow-hidden rounded-3xl border border-line bg-white shadow-[0_8px_28px_-18px_#23403340];
+  }
+}

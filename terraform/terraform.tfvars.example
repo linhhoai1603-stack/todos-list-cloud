@@ -1,0 +1,24 @@
+account_id = "123456789012"
+region = "us-east-1"
+project = "ToDoApp"
+environment = "dev"
+vpc_id = "vpc-00000000000000010"
+public_subnet_ids = ["subnet-00000000000000055", "subnet-00000000000000083"]
+app_subnet_ids = ["subnet-00000000000000129", "subnet-00000000000000157"]
+data_subnet_ids = ["subnet-00000000000000204", "subnet-00000000000000232"]
+existing_s3_endpoint_id = "vpce-00000000000000286"
+db_identifier = "todos"
+cache_group_id = "todo-cache"
+db_security_group_id = "sg-00000000000000388"
+cache_security_group_id = "sg-00000000000000437"
+database_name = "postgres"
+database_user = "todo_app"
+image_tag = "v1.0.0"
+run_frontend = false
+run_backend = false
+# existing_s3_endpoint_id = null if a gateway must be created
+# certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/..."
+# https_hostname = "todo.example.com"
+# secret_revision = 1
+# repositories = { backend = "todo-backend-rust", frontend = "todo-frontend-react" }
+# architecture = "ARM64"
