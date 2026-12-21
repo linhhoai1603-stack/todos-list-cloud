@@ -1,42 +1,130 @@
-name: Test application and infrastructure
+name: Checks
 on:
   workflow_call:
-
+    outputs:
+      app:
+        value: ${{ jobs.paths.outputs.app }}
 permissions:
   contents: read
 
 jobs:
-  terraform:
+  paths:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: terraform
+    outputs:
+      app: ${{ steps.diff.outputs.app }}
+      frontend: ${{ steps.diff.outputs.frontend }}
+      backend: ${{ steps.diff.outputs.backend }}
+      terraform: ${{ steps.diff.outputs.terraform }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/changes.mjs
+      - name: Scan tracked files for secrets
+        run: docker run --rm -v "$PWD:/src:ro" zricethezav/gitleaks:v8.24.2 dir /src --redact --no-banner
+
+  terraform:
+    needs: paths
+    if: needs.paths.outputs.terraform == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
         with:
           terraform_version: 1.13.5
-      - run: terraform fmt -check -recursive
-      - run: terraform init -backend=false -lockfile=readonly -input=false
-      - run: terraform validate
+          terraform_wrapper: false
+      - run: |
+          terraform -chdir=terraform fmt -check -recursive
+          terraform -chdir=terraform init -backend=false -lockfile=readonly -input=false
+          terraform -chdir=terraform validate
+      - uses: bridgecrewio/checkov-action@172e92467db810283fc976574dcdd08a704bc432
+        with:
+          directory: terraform
+          framework: terraform
+          check: CKV_AWS_8,CKV_AWS_18,CKV_AWS_23,CKV_AWS_24,CKV_AWS_25,CKV_AWS_40,CKV_AWS_136
+          quiet: true
 
-  integration:
+  lint:
+    needs: paths
+    if: needs.paths.outputs.app == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - run: node scripts/init-env.mjs
-      - run: docker compose config --quiet
-      - name: Rust unit tests, TypeScript and production image builds
-        run: docker compose build
-      - run: docker compose up -d --wait --wait-timeout 150
-      - name: Test health, CRUD, validation and Redis cache
-        run: node scripts/smoke.mjs
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - if: needs.paths.outputs.frontend == 'true'
+        run: |
+          npm ci --prefix frontend
+          npm --prefix frontend run lint
+          npm --prefix frontend audit --omit=dev --audit-level=high
+      - if: needs.paths.outputs.backend == 'true'
+        run: |
+          cargo fmt --manifest-path backend/Cargo.toml --check
+          cargo clippy --locked --manifest-path backend/Cargo.toml --all-targets -- -D warnings
+
+  integration:
+    needs: paths
+    if: needs.paths.outputs.app == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      COMPOSE_PROJECT_NAME: daylist
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: node scripts/init-env.mjs && docker compose config --quiet
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: ./frontend
+          build-args: VITE_API_URL=/api
+          tags: daylist-frontend:latest
+          load: true
+          cache-from: type=gha,scope=test-frontend
+          cache-to: type=gha,scope=test-frontend,mode=max
+      - uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          image-ref: daylist-frontend:latest
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: ./backend
+          tags: daylist-backend:latest
+          load: true
+          cache-from: type=gha,scope=test-backend
+          cache-to: type=gha,scope=test-backend,mode=max
+      - uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          image-ref: daylist-backend:latest
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - run: docker compose up --no-build -d --wait --wait-timeout 150
+      - run: node scripts/smoke.mjs
+      - working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install chromium
+          npm run e2e
       - if: failure()
         run: docker compose ps -a
       - if: always()

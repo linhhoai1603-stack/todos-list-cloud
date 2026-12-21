@@ -13,9 +13,19 @@ jobs:
   checks:
     uses: ./.github/workflows/checks.yml
 
-  publish:
+  gate:
+    name: Required CI
+    runs-on: ubuntu-24.04
     needs: checks
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: always()
+    steps:
+      - run: |
+          echo "Checks result: ${{ needs.checks.result }}" >> "$GITHUB_STEP_SUMMARY"
+          test "${{ needs.checks.result }}" = success
+
+  publish:
+    needs: [checks, gate]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ECR_ROLE_ARN != '' && needs.checks.outputs.app == 'true'
     permissions:
       contents: read
       id-token: write
