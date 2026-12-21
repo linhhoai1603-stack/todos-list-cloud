@@ -1,5 +1,7 @@
 # Vận hành Daylist
 
+Xem [báo cáo Telegram](telegram.vi.md) để cấu hình bot, gửi thử và kiểm tra lỗi gửi tin.
+
 ## Những gì hoạt động ngay
 
 - PR vào main chạy Gitleaks, kiểm tra theo đường dẫn và một job tổng hợp Required CI. Nhánh chính bắt buộc cập nhật theo main và qua job này. Không cần một reviewer thứ hai.

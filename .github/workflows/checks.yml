@@ -28,6 +28,8 @@ jobs:
         run: docker run --rm -v "$PWD:/src:ro" zricethezav/gitleaks:v8.24.2 dir /src --redact --no-banner
       - name: Verify release behavior without credentials
         run: bash scripts/test-release.sh
+      - name: Test Telegram reports offline
+        run: node --test scripts/telegram.test.mjs
 
   terraform:
     needs: paths
