@@ -1,6 +1,7 @@
 FROM --platform=$BUILDPLATFORM rust:1-bookworm AS build
-RUN apt-get update && apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
-    && rustup target add aarch64-unknown-linux-gnu
+RUN if [ "$(dpkg --print-architecture)" != arm64 ]; then \
+    apt-get update && apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
+    && rustup target add aarch64-unknown-linux-gnu; fi
 WORKDIR /app
 ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
 COPY Cargo.toml Cargo.lock build.rs ./
