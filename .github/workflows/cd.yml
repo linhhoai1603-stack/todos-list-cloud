@@ -22,6 +22,7 @@ jobs:
 
   release:
     needs: checks
+    if: (inputs.publish_only && vars.ECR_ROLE_ARN != '') || (!inputs.publish_only && vars.AWS_ROLE_ARN != '')
     permissions:
       contents: read
       id-token: write

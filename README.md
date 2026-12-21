@@ -11,6 +11,8 @@ Daylist is a shared task list built with **React, TypeScript and Rust**. The sam
 
 ## Verified deployment
 
+The AWS demo has been taken offline. [Replay the delivery pipeline locally](CI-CD.md) without cloud credentials. CI still tests changes. ECR publishing and ECS deployment require their respective role variables.
+
 At commit [`5496037`](https://github.com/linhhoai1603-stack/todos-list-cloud/commit/5496037), both ECS services reached their desired count of one task. Both load balancer targets were healthy, and the task definitions matched the image digests published to ECR. The [smoke test](scripts/smoke.mjs) passed against the load balancer, including CRUD, validation and cache invalidation.
 
 | [CI · 5m 00s](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/runs/50752145360) | [CD · 8m 09s](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/runs/50752581423) |
