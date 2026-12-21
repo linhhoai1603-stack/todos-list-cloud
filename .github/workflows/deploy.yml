@@ -1,0 +1,29 @@
+name: Promote existing images
+on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    environment: ${{ inputs.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CLUSTER: todoapp-${{ inputs.target }}
+      AWS_REGION: us-east-1
+      PUBLISH_ONLY: 'false'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@56679e1868ea189f7c467cc2e6a5aa126e4a9ec4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+      - run: bash scripts/release.sh
