@@ -1,0 +1,21 @@
+groups:
+  - name: daylist
+    rules:
+      - alert: DaylistApiDown
+        expr: up{job="daylist"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Không truy cập được API Daylist"
+      - alert: DaylistStorageDown
+        expr: daylist_dependency_up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Daylist mất kết nối {{ $labels.service }}"
+      - alert: DaylistServerErrors
+        expr: sum(increase(daylist_requests_total{class="5xx"}[5m])) > 5
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: "Daylist có hơn 5 phản hồi 5xx trong 5 phút"

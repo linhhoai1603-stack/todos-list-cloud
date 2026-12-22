@@ -1,0 +1,6 @@
+services:
+  alertmanager:
+    secrets: [alert_bot]
+secrets:
+  alert_bot:
+    file: ${ALERT_BOT_FILE:?Set ALERT_BOT_FILE to a private token file}

@@ -4,6 +4,8 @@ cd /opt/todo
 [[ $# == 2 ]] || exit 2
 pattern='^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$'
 [[ $1 =~ $pattern && $2 =~ $pattern ]] || exit 2
+registry=$(cat deploy-registry)
+[[ ${1%@*} == "$registry-backend" && ${2%@*} == "$registry-frontend" ]] || exit 2
 exec 9>.deploy.lock
 flock 9
 umask 077
@@ -21,7 +23,13 @@ probe() {
   done
   return 1
 }
-if "${desired[@]}" up -d --no-build && probe; then
+running_image() {
+  local container
+  container=$("${desired[@]}" ps -q "$1")
+  [[ -n $container && $(docker inspect --format '{{.Config.Image}}' "$container") == "$2" ]]
+}
+if "${desired[@]}" up -d --no-build && probe &&
+   running_image backend "$1" && running_image frontend "$2"; then
   mv "$candidate" current.env
   exit 0
 fi

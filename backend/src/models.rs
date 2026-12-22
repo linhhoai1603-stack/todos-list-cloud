@@ -2,11 +2,21 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Step {
+    pub title: String,
+    pub done: bool,
+}
+
 #[derive(Serialize, Deserialize, sqlx::FromRow)]
 pub struct Todo {
     pub id: Uuid,
     pub title: String,
     pub completed: bool,
+    pub description: String,
+    pub checklist: sqlx::types::Json<Vec<Step>>,
+    pub deleted_at: Option<DateTime<Utc>>,
     pub account_id: Uuid,
     pub workspace: Option<Uuid>,
     pub assignee: Option<Uuid>,
@@ -29,6 +39,10 @@ fn non_null<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<Opti
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateTodo {
+    #[serde(default, deserialize_with = "non_null")]
+    pub description: Option<String>,
+    #[serde(default, deserialize_with = "non_null")]
+    pub checklist: Option<Vec<Step>>,
     pub status: Option<String>,
     pub priority: Option<String>,
     pub category: Option<String>,

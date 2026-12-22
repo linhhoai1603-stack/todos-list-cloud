@@ -63,6 +63,15 @@ else
   install -m 0644 /tmp/todo-guest/build.yml build.yml
   install -m 0755 /tmp/todo-guest/deploy.sh deploy.sh
   printf 'TODO_ORIGIN=%s\nDATABASE_URL=postgresql://todo_app:%s@192.168.57.30:5432/todos\nREDIS_URL=redis://:%s@192.168.57.30:6379/0\nBACKEND_IMAGE=todo-backend:local\nFRONTEND_IMAGE=todo-frontend:local\n' "$origin" "$app" "$redis" > .env
+  # Optional settings are provisioned separately on the VM, never copied from the repository.
+  if [[ -f runtime.env ]]; then
+    chmod 600 runtime.env
+    while IFS= read -r line || [[ -n $line ]]; do
+      case "$line" in
+        MFA_KEY=*|TURNSTILE_SITE_KEY=*|TURNSTILE_SECRET_KEY=*) printf '%s\n' "$line" >> .env ;;
+      esac
+    done < runtime.env
+  fi
   if [[ -s current.env ]]; then
     docker compose --env-file .env --env-file current.env -f app.yml up -d --no-build
   else

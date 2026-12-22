@@ -32,3 +32,13 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       publish_only: true
+  vmware:
+    needs: [checks, gate]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.event.repository.private && vars.VMWARE_DEPLOY_ENABLED == 'true' &&
+      needs.checks.outputs.app == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/vmware.yml

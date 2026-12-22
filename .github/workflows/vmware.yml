@@ -1,6 +1,6 @@
 name: Deploy Todo to VMware
 on:
-  workflow_dispatch:
+  workflow_call:
 
 concurrency:
   group: todo-vmware
@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   images:
-    if: github.event.repository.private && github.ref_name == github.event.repository.default_branch
+    if: github.event_name == 'push' && github.event.repository.private && github.ref == 'refs/heads/main' && vars.VMWARE_DEPLOY_ENABLED == 'true'
+    timeout-minutes: 35
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -20,7 +21,9 @@ jobs:
       backend: ${{ steps.build.outputs.backend }}
       frontend: ${{ steps.build.outputs.frontend }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
       - id: build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -35,11 +38,13 @@ jobs:
             if [[ $service == frontend ]]; then args+=(--build-arg VITE_API_URL=/api); fi
             docker buildx build --platform linux/amd64 --push --metadata-file "$RUNNER_TEMP/$service.json" -t "$tag" "${args[@]}" "$service"
             digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/$service.json")
+            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
             echo "$service=$registry-$service@$digest" >> "$GITHUB_OUTPUT"
           done
 
   deploy:
     needs: images
+    timeout-minutes: 12
     environment: vmware
     runs-on: [self-hosted, linux, todo-vmware]
     steps:
@@ -51,6 +56,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
+          test -n "$KNOWN_HOSTS" && test -n "$SSH_KEY" || exit 2
           temp=$(mktemp -d)
           trap 'rm -rf "$temp"' EXIT
           printf '%s\n' "$SSH_KEY" > "$temp/key"

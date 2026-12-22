@@ -44,11 +44,11 @@ fn origin() -> String {
 pub async fn options() -> Json<Value> {
     Json(
         json!({"google":config("GOOGLE_CLIENT_ID").is_some()&&config("GOOGLE_CLIENT_SECRET").is_some(),
-    "mail":config("SMTP_HOST").is_some(),"telegram":config("DAYLIST_BOT_TOKEN").is_some()}),
+    "turnstile":config("TURNSTILE_SITE_KEY"),"mfa":crate::security::configured(),"mail":config("SMTP_HOST").is_some(),"telegram":config("DAYLIST_BOT_TOKEN").is_some()}),
     )
 }
 pub async fn profile(user: Account, State(state): State<AppState>) -> Result<Json<Value>, Error> {
-    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('email',email,'telegram',telegram_id IS NOT NULL,'google',google_sub IS NOT NULL) FROM accounts WHERE id=$1")
+    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('mfa',totp_secret IS NOT NULL,'email',email,'telegram',telegram_id IS NOT NULL,'google',google_sub IS NOT NULL) FROM accounts WHERE id=$1")
     .bind(user.id).fetch_one(&state.db).await?))
 }
 

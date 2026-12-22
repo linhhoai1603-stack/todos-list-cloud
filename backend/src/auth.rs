@@ -33,6 +33,8 @@ const LIFETIME: i64 = 7 * 24 * 60 * 60;
 pub struct Credentials {
     username: String,
     password: String,
+    code: Option<String>,
+    challenge: Option<String>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -136,6 +138,7 @@ async fn authenticate(
     if !(8..=128).contains(&data.password.chars().count()) || data.password.trim().is_empty() {
         return Err(ApiError::BadInput("Mật khẩu cần từ 8 đến 128 ký tự."));
     }
+    crate::security::challenge(data.challenge.as_deref(), signup).await?;
     sqlx::query("DELETE FROM login_limits WHERE reset_at <= NOW()")
         .execute(&state.db)
         .await?;
@@ -170,7 +173,15 @@ async fn authenticate(
         .await?
         .ok_or(ApiError::Taken)?
     } else {
-        existing.ok_or(ApiError::InvalidLogin)?.0
+        let id = existing.ok_or(ApiError::InvalidLogin)?.0;
+        crate::security::verify(
+            &mut tx,
+            id,
+            &hash,
+            data.code.as_deref().unwrap_or("").trim(),
+        )
+        .await?;
+        id
     };
     issue(&state, &headers, tx, id, username, signup).await
 }

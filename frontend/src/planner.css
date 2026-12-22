@@ -589,3 +589,165 @@ dialog label {
     padding: 16px;
   }
 }
+.planner nav {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+.planner nav button {
+  padding: 9px 11px;
+}
+.flow {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.flow textarea {
+  resize: vertical;
+  width: 100%;
+}
+.step-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+  margin: 6px 0;
+}
+.step-row input[type='checkbox'] {
+  accent-color: var(--color-pine);
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.step-row .field {
+  min-width: 0;
+  flex: 1;
+}
+.feed-row {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 14px 0;
+  text-align: left;
+  border-bottom: 1px solid var(--color-line);
+  overflow-wrap: anywhere;
+}
+.feed-row small,
+.month > small {
+  color: var(--color-muted);
+}
+.feed-row:hover strong,
+.feed-row.unread strong,
+.markdown a {
+  color: var(--color-pine);
+}
+.alert-count {
+  position: absolute;
+  right: -4px;
+  top: 0;
+  padding: 1px 5px;
+  border-radius: 10px;
+  background: #b93a23;
+  color: white;
+  font-size: 10px;
+}
+.month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+}
+.month > button {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  min-height: 86px;
+  align-items: center;
+  padding: 7px;
+  font-size: 13px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+}
+.month > button:hover {
+  border-color: var(--color-pine);
+}
+.month span,
+.month button small {
+  padding: 2px 6px;
+  background: var(--color-mint);
+  color: var(--color-pine);
+  border-radius: 6px;
+  font-size: 11px;
+}
+.month span {
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.month span[draggable='true'] {
+  cursor: grab;
+}
+.month .dim {
+  color: var(--color-muted);
+  border-color: transparent;
+}
+.markdown {
+  font-size: 14px;
+  margin: 10px 0;
+  padding: 14px;
+  background: var(--color-mint);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.markdown :is(h1, h2, h3) {
+  font-weight: bold;
+  font-size: 16px;
+}
+.markdown ul {
+  list-style: disc inside;
+}
+.markdown ol {
+  list-style: decimal inside;
+}
+.markdown a {
+  text-decoration: underline;
+}
+.markdown pre {
+  overflow: auto;
+}
+.planner dialog {
+  max-height: 90dvh;
+  overflow: auto;
+}
+@media (max-width: 650px) {
+  .month > button {
+    justify-content: center;
+    align-content: center;
+    min-height: 52px;
+    flex-direction: column;
+    padding: 2px;
+  }
+  .month span {
+    display: none;
+  }
+  .planner nav button {
+    padding: 8px 9px;
+    flex: 1;
+  }
+  .planner nav {
+    justify-content: center;
+  }
+  .planner nav .ml-auto {
+    margin: 0;
+    flex: 0;
+  }
+  .topbar {
+    gap: 5px;
+  }
+  .brand {
+    font-size: 20px;
+    gap: 5px;
+  }
+}

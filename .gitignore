@@ -24,3 +24,8 @@ frontend/test-results/
 frontend/playwright-report/
 *.tar
 *.zip
+**/runtime.env
+**/restic-password
+**/telegram.private.yml
+**/alert_bot
+**/*.dump

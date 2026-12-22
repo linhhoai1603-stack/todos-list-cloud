@@ -1,3 +1,4 @@
+import { Markdown } from './Markdown'
 import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import type { Changes, Person, Todo } from './api'
@@ -58,6 +59,9 @@ export function TaskEditor({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [due, setDue] = useState(localDate(item?.due_at))
+  const [description, setDescription] = useState(item?.description || '')
+  const [preview, setPreview] = useState(false)
+  const [steps, setSteps] = useState(item?.checklist || [])
   return (
     <Modal name={item ? 'Sửa công việc' : 'Thêm công việc'} close={close}>
       <form
@@ -69,6 +73,8 @@ export function TaskEditor({
           try {
             await save({
               title: field('title'),
+              description,
+              checklist: steps.map((s) => ({ ...s, title: s.title.trim() })),
               priority: field('priority') as Todo['priority'],
               status: field('status') as Todo['status'],
               category: field('category'),
@@ -194,6 +200,64 @@ export function TaskEditor({
               defaultValue={item?.tags.join(', ')}
             />
           </label>
+          <div className="wide flow">
+            <div className="flex items-center justify-between">
+              <label htmlFor="description">Mô tả Markdown</label>
+              <button type="button" className="text-pine" onClick={() => setPreview(!preview)}>
+                {preview ? 'Soạn thảo' : 'Xem trước'}
+              </button>
+            </div>
+            {preview ? (
+              <Markdown text={description || 'Chưa có mô tả.'} />
+            ) : (
+              <textarea
+                id="description"
+                rows={3}
+                className="field"
+                maxLength={12000}
+                placeholder="**Ghi chú**, danh sách, liên kết…"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            )}
+            {steps.map((step, i) => (
+              <div key={i} className="step-row">
+                <input
+                  type="checkbox"
+                  checked={step.done}
+                  aria-label={'Xong việc con ' + (i + 1)}
+                  onChange={() =>
+                    setSteps(steps.map((s, j) => (i === j ? { ...s, done: !s.done } : s)))
+                  }
+                />
+                <input
+                  required
+                  maxLength={255}
+                  className="field"
+                  value={step.title}
+                  aria-label={'Việc con ' + (i + 1)}
+                  onChange={(e) =>
+                    setSteps(steps.map((s, j) => (i === j ? { ...s, title: e.target.value } : s)))
+                  }
+                />
+                <button
+                  type="button"
+                  aria-label={'Bỏ việc con ' + (i + 1)}
+                  onClick={() => setSteps(steps.filter((_, j) => j !== i))}
+                >
+                  <X />
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="secondary"
+              disabled={steps.length >= 60}
+              onClick={() => setSteps([...steps, { title: '', done: false }])}
+            >
+              + Thêm việc con
+            </button>
+          </div>
           {error && (
             <p className="wide" role="alert">
               {error}

@@ -73,7 +73,7 @@ async fn notify(state: &AppState) -> Result<(), Error> {
         let row: Option<(Uuid, String, i64, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
             "WITH due AS (SELECT t.id,a.telegram_id FROM todos t JOIN accounts a
                 ON a.id=CASE WHEN t.workspace IS NULL THEN t.account_id ELSE t.assignee END
-             WHERE a.telegram_id IS NOT NULL AND NOT t.completed AND t.notified_at IS NULL
+             WHERE t.deleted_at IS NULL AND a.telegram_id IS NOT NULL AND NOT t.completed AND t.notified_at IS NULL
                 AND t.remind_minutes IS NOT NULL AND (t.retry_after IS NULL OR t.retry_after<=NOW())
                 AND t.due_at >= NOW()-interval '5 minutes'
                 AND t.due_at <= NOW()+make_interval(mins=>t.remind_minutes)

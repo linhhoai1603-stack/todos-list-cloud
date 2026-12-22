@@ -42,7 +42,7 @@ impl IntoResponse for ApiError {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "Vui lòng đăng nhập lại."),
             Self::InvalidLogin => (
                 StatusCode::UNAUTHORIZED,
-                "Tên đăng nhập hoặc mật khẩu không đúng.",
+                "Tên đăng nhập, mật khẩu hoặc mã xác thực không đúng.",
             ),
             Self::Forbidden => (StatusCode::FORBIDDEN, "Yêu cầu không hợp lệ."),
             Self::Taken => (StatusCode::CONFLICT, "Tên đăng nhập này đã được sử dụng."),
@@ -122,7 +122,7 @@ pub async fn list(
         let mut tx = state.db.begin().await?;
         scope.role(&mut tx, account.id).await?;
         let rows = sqlx::query_as::<_, Todo>(
-            "SELECT * FROM todos WHERE workspace=$1 ORDER BY created_at DESC,id DESC",
+            "SELECT * FROM todos WHERE deleted_at IS NULL AND workspace=$1 ORDER BY created_at DESC,id DESC",
         )
         .bind(group)
         .fetch_all(&mut *tx)
@@ -134,7 +134,7 @@ pub async fn list(
     let (source, items) = match cached {
         Lookup::Hit(items) => ("HIT", items),
         lookup => {
-            let items=sqlx::query_as::<_,Todo>("SELECT * FROM todos WHERE account_id=$1 AND workspace IS NULL ORDER BY created_at DESC, id DESC")
+            let items=sqlx::query_as::<_,Todo>("SELECT * FROM todos WHERE deleted_at IS NULL AND account_id=$1 AND workspace IS NULL ORDER BY created_at DESC, id DESC")
                 .bind(account.id).fetch_all(&state.db).await?;
             if let Lookup::Miss(version) = lookup {
                 cache::fill(state.redis, account.id, version, &items).await;
@@ -168,7 +168,7 @@ pub async fn create(
     .bind(scope.workspace)
     .fetch_one(&mut *tx)
     .await?;
-    let saved = save(&mut tx, item, data).await?;
+    let saved = save(&mut tx, item, account.id, data).await?;
     scope
         .log(&mut tx, account.id, "Thêm việc", &saved.title)
         .await?;
@@ -179,19 +179,20 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(saved)))
 }
 
-async fn locked(
+pub(crate) async fn locked(
     tx: &mut crate::teams::Tx<'_>,
     scope: Scope,
     user: Uuid,
     id: &str,
 ) -> Result<Todo, ApiError> {
-    sqlx::query_as("SELECT * FROM todos WHERE id=$1 AND (workspace=$2 OR ($2 IS NULL AND workspace IS NULL AND account_id=$3)) FOR UPDATE")
+    sqlx::query_as("SELECT * FROM todos WHERE deleted_at IS NULL AND id=$1 AND (workspace=$2 OR ($2 IS NULL AND workspace IS NULL AND account_id=$3)) FOR UPDATE")
  .bind(parse_id(id)?).bind(scope.workspace).bind(user).fetch_optional(&mut **tx).await?.ok_or(ApiError::NotFound)
 }
 
 async fn save(
     tx: &mut crate::teams::Tx<'_>,
     old: Todo,
+    actor: Uuid,
     data: UpdateTodo,
 ) -> Result<Todo, ApiError> {
     let status = data.status.unwrap_or_else(|| match data.completed {
@@ -199,6 +200,17 @@ async fn save(
         Some(false) => "todo".into(),
         None => old.status.clone(),
     });
+    let description = data.description.unwrap_or(old.description);
+    let checklist = data.checklist.unwrap_or(old.checklist.0);
+    if description.contains('\0')
+        || description.chars().count() > 12000
+        || checklist.len() > 60
+        || checklist.iter().any(|s| valid_title(&s.title).is_none())
+    {
+        return Err(ApiError::BadInput(
+            "Mô tả tối đa 12.000 ký tự và tối đa 60 việc con có tên hợp lệ.",
+        ));
+    }
     let priority = data.priority.unwrap_or(old.priority);
     let recurrence = data.recurrence.unwrap_or(old.recurrence);
     let due = data.due_at.unwrap_or(old.due_at);
@@ -237,16 +249,24 @@ async fn save(
         }
     }
     let spawn = status == "done" && !old.completed && recurrence != "none" && !old.next_created;
+    let mut next = checklist.clone();
+    for step in &mut next {
+        step.done = false;
+    }
     let saved:Todo=sqlx::query_as("UPDATE todos SET title=$2,status=$3,completed=($3='done'),priority=$4,
         due_at=$5,category=$6,tags=$7,recurrence=$8,assignee=$9,remind_minutes=$10,next_created=next_created OR $11,
         notified_at=CASE WHEN due_at IS DISTINCT FROM $5 OR assignee IS DISTINCT FROM $9 OR remind_minutes IS DISTINCT FROM $10 THEN NULL ELSE notified_at END,
-        retry_after=NULL WHERE id=$1 RETURNING *")
+        retry_after=NULL,description=$12,checklist=$13 WHERE id=$1 RETURNING *")
         .bind(old.id).bind(name).bind(&status).bind(priority).bind(due).bind(category.trim()).bind(tags)
-        .bind(recurrence).bind(assignee).bind(reminder).bind(spawn).fetch_one(&mut **tx).await?;
+        .bind(recurrence).bind(assignee).bind(reminder).bind(spawn).bind(description).bind(sqlx::types::Json(checklist)).fetch_one(&mut **tx).await?;
+    if let Some(recipient) = assignee.filter(|id| Some(*id) != old.assignee) {
+        sqlx::query("INSERT INTO notifications(recipient,task,actor,reason) VALUES ($1,$2,$3,'giao việc cho bạn')")
+        .bind(recipient).bind(old.id).bind(actor).execute(&mut **tx).await?;
+    }
     if spawn {
-        sqlx::query("INSERT INTO todos(account_id,workspace,title,priority,due_at,category,tags,recurrence,assignee,remind_minutes)
+        sqlx::query("INSERT INTO todos(account_id,workspace,title,priority,due_at,category,tags,recurrence,assignee,remind_minutes,description,checklist)
         SELECT account_id,workspace,title,priority,due_at + CASE recurrence WHEN 'daily' THEN interval '1 day' WHEN 'weekly' THEN interval '1 week' ELSE interval '1 month' END,
-        category,tags,recurrence,assignee,remind_minutes FROM todos WHERE id=$1").bind(old.id).execute(&mut **tx).await?;
+        category,tags,recurrence,assignee,remind_minutes,description,$2 FROM todos WHERE id=$1").bind(old.id).bind(sqlx::types::Json(next)).execute(&mut **tx).await?;
     }
     Ok(saved)
 }
@@ -260,6 +280,8 @@ pub async fn update(
 ) -> Result<Json<Todo>, ApiError> {
     let data = body(payload)?;
     let details = data.title.is_some()
+        || data.description.is_some()
+        || data.checklist.is_some()
         || data.priority.is_some()
         || data.due_at.is_some()
         || data.tags.is_some()
@@ -276,7 +298,7 @@ pub async fn update(
     if role == "member" && (details || old.assignee != Some(account.id)) {
         return Err(ApiError::Forbidden);
     }
-    let saved = save(&mut tx, old, data).await?;
+    let saved = save(&mut tx, old, account.id, data).await?;
     let action = if details {
         "Sửa việc"
     } else {
@@ -304,7 +326,7 @@ pub async fn remove(
         return Err(ApiError::Forbidden);
     }
     let item = locked(&mut tx, scope, account.id, &id).await?;
-    sqlx::query("DELETE FROM todos WHERE id=$1")
+    sqlx::query("UPDATE todos SET deleted_at=now() WHERE id=$1")
         .bind(item.id)
         .execute(&mut *tx)
         .await?;

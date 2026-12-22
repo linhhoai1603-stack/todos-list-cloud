@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $EUID == 0 && $# == 1 ]]
+[[ $EUID == 0 && $# == 2 ]]
+[[ $2 =~ ^[a-z0-9._-]+/[a-z0-9._-]+$ ]]
+printf 'ghcr.io/%s\n' "$2" > /opt/todo/deploy-registry
+chmod 0644 /opt/todo/deploy-registry
 key=$(cat "$1")
 [[ $key =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ .*)?$ && $key != *$'\n'* ]]
 id todo-deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash todo-deploy

@@ -1,3 +1,4 @@
+import { Turnstile } from '@marsidev/react-turnstile'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, endpoint, type Account } from './api'
 import { Recovery } from './Recovery'
@@ -14,11 +15,20 @@ export function AuthForm({ onSuccess, message }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [google, setGoogle] = useState(false)
+  const [code, setCode] = useState('')
+  const [mfa, enableMfa] = useState(false)
+  const [site, setSite] = useState<string | null>(null)
+  const [challenge, setChallenge] = useState('')
+  const [serial, reset] = useState(0)
   const [forgot, setForgot] = useState(false)
   useEffect(() => {
     void api
       .options()
-      .then((o) => setGoogle(o.google))
+      .then((o) => {
+        setGoogle(o.google)
+        enableMfa(o.mfa)
+        setSite(o.turnstile)
+      })
       .catch(() => {})
   }, [])
 
@@ -28,8 +38,17 @@ export function AuthForm({ onSuccess, message }: Props) {
     setBusy(true)
     setError('')
     try {
-      onSuccess(await api.auth(signup ? 'register' : 'login', { username, password }))
+      onSuccess(
+        await api.auth(signup ? 'register' : 'login', {
+          username,
+          password,
+          code: signup ? '' : code.trim(),
+          challenge,
+        }),
+      )
     } catch (err) {
+      setChallenge('')
+      reset((v) => v + 1)
       setError(err instanceof Error ? err.message : 'Không thể kết nối.')
     } finally {
       setBusy(false)
@@ -132,12 +151,39 @@ export function AuthForm({ onSuccess, message }: Props) {
                 </button>
               </div>
             </div>
+            {!signup && mfa && (
+              <label className="block text-sm font-semibold">
+                Mã xác thực nếu đã bật 2FA
+                <input
+                  className={inputClass + ' mt-2'}
+                  autoComplete="one-time-code"
+                  maxLength={32}
+                  placeholder="6 số hoặc mã khôi phục"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                />
+              </label>
+            )}
+            {site && (
+              <Turnstile
+                key={String(signup) + serial}
+                siteKey={site}
+                options={{ action: signup ? 'register' : 'login', size: 'flexible' }}
+                onSuccess={setChallenge}
+                onExpire={() => setChallenge('')}
+                onError={() => setChallenge('')}
+              />
+            )}
             {error && (
               <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">
                 {error}
               </p>
             )}
-            <button className="primary mt-6 w-full disabled:opacity-60" type="submit">
+            <button
+              disabled={!!site && !challenge}
+              className="primary mt-6 w-full disabled:opacity-60"
+              type="submit"
+            >
               {busy ? 'Đang xử lý…' : signup ? 'Đăng ký' : 'Đăng nhập'}
             </button>
             {google && (
@@ -154,6 +200,8 @@ export function AuthForm({ onSuccess, message }: Props) {
                 type="button"
                 className="font-bold text-pine hover:underline"
                 onClick={() => {
+                  setCode('')
+                  setChallenge('')
                   setSignup(!signup)
                   setPassword('')
                   setVisible(false)
