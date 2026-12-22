@@ -1,0 +1,438 @@
+import { useEffect, useState } from 'react'
+import { Bell, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
+import { endpoint, request, tasks, type Todo, type Person } from './api'
+import { dateLabel } from './Panels'
+import { Modal, priorities } from './TaskEditor'
+import { Markdown } from './Markdown'
+
+type Open = (workspace: string | null, task: string) => void
+type Alert = {
+  id: number
+  at: string
+  actor: string
+  task: string
+  workspace: string
+  title: string
+  reason: string
+  seen: boolean
+}
+type Due = {
+  id: string
+  title: string
+  workspace: string | null
+  name: string | null
+  due_at: string
+  priority: Todo['priority']
+}
+
+export function useUpdates() {
+  const [version, bump] = useState(0)
+  useEffect(() => {
+    let active = true,
+      socket: WebSocket | undefined,
+      timeout: number,
+      refresh: number
+    function changed() {
+      clearTimeout(refresh)
+      refresh = window.setTimeout(() => bump((v) => v + 1), 250)
+    }
+    function connect() {
+      const url = new URL(endpoint + '/events', location.href)
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+      const ws = new WebSocket(url)
+      socket = ws
+      ws.onopen = changed
+      ws.onmessage = changed
+      ws.onclose = () => {
+        if (active) timeout = window.setTimeout(connect, 5000)
+      }
+    }
+    connect()
+    const fallback = window.setInterval(() => {
+      if (socket?.readyState !== WebSocket.OPEN && document.visibilityState === 'visible') changed()
+    }, 30000)
+    return () => {
+      active = false
+      clearTimeout(timeout)
+      clearTimeout(refresh)
+      clearInterval(fallback)
+      socket?.close()
+    }
+  }, [])
+  return version
+}
+
+function useRows<T>(query: () => Promise<T[]>, version: number, scope: string) {
+  const [rows, set] = useState<T[]>([])
+  const [error, fail] = useState('')
+  useEffect(() => {
+    let active = true
+    query()
+      .then((data) => {
+        if (active) {
+          set(data)
+          fail('')
+        }
+      })
+      .catch((e) => {
+        if (active) {
+          set([])
+          fail(e.message)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [version, scope])
+  return { rows, set, error, fail }
+}
+
+export function Inbox({ version, open }: { version: number; open: Open }) {
+  const [show, setShow] = useState(false)
+  const { rows, set, error, fail } = useRows(
+    () => request<Alert[]>('/notifications'),
+    version + Number(show),
+    '',
+  )
+  const count = rows.filter((a) => !a.seen).length
+  return (
+    <>
+      <button
+        className="icon-btn relative"
+        aria-label="Thông báo"
+        title="Thông báo"
+        onClick={() => setShow(true)}
+      >
+        <Bell />
+        {count > 0 && <small className="alert-count">{count}</small>}
+      </button>
+      {show && (
+        <Modal name="Thông báo" close={() => setShow(false)}>
+          {error && <p role="alert">{error}</p>}
+          {count > 0 && (
+            <button
+              className="secondary"
+              onClick={() =>
+                request('/notifications', 'POST')
+                  .then(() => set(rows.map((r) => ({ ...r, seen: true }))))
+                  .catch((e) => fail(e.message))
+              }
+            >
+              Đánh dấu đã đọc
+            </button>
+          )}
+          {!rows.length && <p>Chưa có thông báo.</p>}
+          {rows.map((r) => (
+            <button
+              className={'feed-row ' + (!r.seen ? 'unread' : '')}
+              key={r.id}
+              onClick={() => {
+                setShow(false)
+                open(r.workspace, r.task)
+              }}
+            >
+              <small>
+                @{r.actor} {r.reason} · {dateLabel(r.at)}
+              </small>
+              <strong>{r.title}</strong>
+            </button>
+          ))}
+        </Modal>
+      )}
+    </>
+  )
+}
+
+export function MyDay({ version, open }: { version: number; open: Open }) {
+  const { rows, error } = useRows(() => request<Due[]>('/agenda'), version, '')
+  const [now, tick] = useState(Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 60000)
+    return () => clearInterval(timer)
+  }, [])
+  const midnight = new Date(now)
+  midnight.setHours(24, 0, 0, 0)
+  const horizon = new Date(midnight)
+  horizon.setDate(horizon.getDate() + 7)
+  const limits = [-Infinity, now, +midnight, +horizon]
+  return (
+    <section className="panel p-5">
+      <h2>Ngày của tôi</h2>
+      <p className="text-sm text-muted">Việc cá nhân và việc được giao ở tất cả các nhóm.</p>
+      {error && <p role="alert">{error}</p>}
+      {['Quá hạn', 'Còn lại hôm nay', '7 ngày tới'].map((label, i) => {
+        const tasks = rows.filter(
+          (r) => Date.parse(r.due_at) >= limits[i] && Date.parse(r.due_at) < limits[i + 1],
+        )
+        return (
+          <div className="mt-5" key={label}>
+            <h3 className="font-semibold">
+              {label} · {tasks.length}
+            </h3>
+            {tasks.map((r) => (
+              <button className="feed-row" key={r.id} onClick={() => open(r.workspace, r.id)}>
+                <strong>{r.title}</strong>
+                <small>
+                  {r.name || 'Cá nhân'} · {dateLabel(r.due_at)} · {priorities[r.priority]}
+                </small>
+              </button>
+            ))}
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
+export function Trash({
+  id,
+  version,
+  refresh,
+}: {
+  id: string
+  version: number
+  refresh: () => Promise<void>
+}) {
+  const [revision, update] = useState(0)
+  const { rows, error, fail } = useRows(tasks(id).trash, version + revision, id)
+  return (
+    <section className="panel p-5">
+      <h2>Thùng rác</h2>
+      <p className="text-sm text-muted">Có thể khôi phục trong 30 ngày kể từ khi xóa.</p>
+      {error && <p role="alert">{error}</p>}
+      {!rows.length && <p className="mt-5">Thùng rác trống.</p>}
+      {rows.map((r) => (
+        <div className="event" key={r.id}>
+          <div>
+            <strong>{r.title}</strong>
+            <p>Hết hạn {dateLabel(r.expires)}</p>
+          </div>
+          <button
+            className="secondary"
+            onClick={() =>
+              tasks(id)
+                .restore(r.id)
+                .then(() => {
+                  update((v) => v + 1)
+                  return refresh()
+                })
+                .catch((e) => fail(e.message))
+            }
+          >
+            <RotateCcw />
+            Khôi phục
+          </button>
+        </div>
+      ))}
+    </section>
+  )
+}
+
+export function Thread({
+  id,
+  task,
+  people,
+  version,
+  close,
+  manage,
+  refresh,
+}: {
+  id: string
+  task: Todo
+  people: Person[]
+  version: number
+  close: () => void
+  manage: boolean
+  refresh: () => Promise<void>
+}) {
+  const [draft, edit] = useState('')
+  const [busy, lock] = useState(false)
+  const [revision, bump] = useState(0)
+  const { rows, error, fail } = useRows(
+    () => tasks(id).comments(task.id),
+    version + revision,
+    task.id,
+  )
+  async function perform(fn: () => Promise<unknown>) {
+    lock(true)
+    try {
+      await fn()
+      bump((v) => v + 1)
+    } catch (e) {
+      fail((e as Error).message)
+    } finally {
+      lock(false)
+    }
+  }
+  return (
+    <Modal name="Chi tiết và bình luận" close={close}>
+      <h3 className="break-words font-semibold">{task.title}</h3>
+      {task.description && <Markdown text={task.description} />}
+      {task.checklist.map((s, i) => (
+        <label key={i} className="step-row">
+          <input
+            disabled={!manage || busy}
+            type="checkbox"
+            checked={s.done}
+            onChange={() =>
+              perform(async () => {
+                await tasks(id).update(task.id, {
+                  checklist: task.checklist.map((a, j) => (i === j ? { ...a, done: !a.done } : a)),
+                })
+                await refresh()
+              })
+            }
+          />
+          <span className={s.done ? 'line-through' : ''}>{s.title}</span>
+        </label>
+      ))}
+      <h3 className="mt-5 font-semibold">Bình luận · {rows.length}</h3>
+      {rows.map((row) => (
+        <article className="feed-row" key={row.id}>
+          <small>
+            @{row.author} · {dateLabel(row.at)}
+          </small>
+          <p className="whitespace-pre-wrap">{row.body}</p>
+        </article>
+      ))}
+      {error && <p role="alert">{error}</p>}
+      <form
+        className="flow mt-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void perform(async () => {
+            await tasks(id).comment(task.id, draft)
+            edit('')
+          })
+        }}
+      >
+        <textarea
+          className="field"
+          aria-label="Bình luận mới"
+          rows={2}
+          maxLength={2000}
+          required
+          placeholder="Viết bình luận…"
+          value={draft}
+          onChange={(e) => edit(e.target.value)}
+        />
+        <div className="flex flex-wrap gap-2">
+          {people.map((p) => (
+            <button
+              type="button"
+              className="text-sm text-pine"
+              key={p.id}
+              onClick={() =>
+                edit(draft.trimEnd() + (draft.trim() ? ' ' : '') + '@' + p.username + ' ')
+              }
+            >
+              @{p.username}
+            </button>
+          ))}
+        </div>
+        <button className="primary" disabled={busy || !draft.trim()}>
+          Gửi bình luận
+        </button>
+      </form>
+    </Modal>
+  )
+}
+
+export function Calendar({
+  items,
+  manage,
+  open,
+  reschedule,
+}: {
+  items: Todo[]
+  manage: boolean
+  open: (id: string) => void
+  reschedule: (t: Todo, due: string) => void
+}) {
+  const [date, select] = useState(new Date())
+  const first = new Date(date.getFullYear(), date.getMonth(), 1)
+  const offset = (first.getDay() + 6) % 7
+  function change(months: number) {
+    select(new Date(first.getFullYear(), first.getMonth() + months, 1))
+  }
+  const groups = new Map<string, Todo[]>()
+  for (const t of items)
+    if (t.due_at) {
+      const k = new Date(t.due_at).toDateString()
+      groups.set(k, [...(groups.get(k) || []), t])
+    }
+  const selected = groups.get(date.toDateString()) || []
+  return (
+    <section className="panel p-4">
+      <div className="mb-3 flex items-center gap-2">
+        <button className="icon-btn" aria-label="Tháng trước" onClick={() => change(-1)}>
+          <ChevronLeft />
+        </button>
+        <strong>
+          Tháng {date.getMonth() + 1} · {date.getFullYear()}
+        </strong>
+        <button className="icon-btn" aria-label="Tháng sau" onClick={() => change(1)}>
+          <ChevronRight />
+        </button>
+        <button className="secondary ml-auto" onClick={() => select(new Date())}>
+          Hôm nay
+        </button>
+      </div>
+      <div className="month">
+        {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => (
+          <small key={d}>{d}</small>
+        ))}
+        {Array.from({ length: 42 }, (_, i) => {
+          const d = new Date(first.getFullYear(), first.getMonth(), i - offset + 1)
+          const tasks = groups.get(d.toDateString()) || []
+          return (
+            <button
+              key={i}
+              aria-label={d.toLocaleDateString('vi-VN')}
+              className={d.getMonth() !== date.getMonth() ? 'dim' : ''}
+              aria-pressed={d.toDateString() === date.toDateString()}
+              onClick={() => select(d)}
+              onDragOver={(e) => {
+                if (manage) e.preventDefault()
+              }}
+              onDrop={(e) => {
+                e.preventDefault()
+                const t = items.find((t) => t.id === e.dataTransfer.getData('text/daylist'))
+                if (!t?.due_at || !manage) return
+                const due = new Date(t.due_at)
+                due.setFullYear(d.getFullYear(), d.getMonth(), d.getDate())
+                reschedule(t, due.toISOString())
+                select(d)
+              }}
+            >
+              {d.getDate()} {tasks.length > 0 && <small>{tasks.length}</small>}
+              {tasks.slice(0, 2).map((t) => (
+                <span
+                  key={t.id}
+                  draggable={manage}
+                  onDragStart={(e) => e.dataTransfer.setData('text/daylist', t.id)}
+                >
+                  {t.title}
+                </span>
+              ))}
+            </button>
+          )
+        })}
+      </div>
+      <h3 className="mt-4 font-semibold">
+        {date.toLocaleDateString('vi-VN')} · {selected.length} việc
+      </h3>
+      {manage && (
+        <p className="text-sm text-muted">
+          Kéo tên việc sang ngày khác để đổi hạn. Giờ được giữ theo thiết bị.
+        </p>
+      )}
+      {selected.map((t) => (
+        <button key={t.id} className="feed-row" onClick={() => open(t.id)}>
+          <strong>{t.title}</strong>
+          <small>{dateLabel(t.due_at!)}</small>
+        </button>
+      ))}
+    </section>
+  )
+}

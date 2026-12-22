@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 
 const template = readFileSync(new URL('../.env.example', import.meta.url), 'utf8')
 const env = template.replace(
-  /^(POSTGRES_PASSWORD|APP_DB_PASSWORD|REDIS_PASSWORD)=$/gm,
+  /^(POSTGRES_PASSWORD|APP_DB_PASSWORD|REDIS_PASSWORD|MFA_KEY)=$/gm,
   (_, key) => key + '=' + randomBytes(32).toString('hex'),
 )
 

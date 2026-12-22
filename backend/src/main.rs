@@ -1,10 +1,13 @@
 mod auth;
 mod cache;
+mod collaboration;
 mod handlers;
 mod identity;
 mod models;
 mod reminders;
+mod security;
 mod teams;
+mod telemetry;
 
 use std::{env, time::Duration};
 
@@ -23,6 +26,7 @@ struct AppState {
     db: PgPool,
     redis: cache::Cache,
     secure_cookie: bool,
+    changes: tokio::sync::broadcast::Sender<Option<uuid::Uuid>>,
 }
 
 #[tokio::main]
@@ -31,6 +35,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
+    if identity::config("TURNSTILE_SITE_KEY").is_some()
+        != identity::config("TURNSTILE_SECRET_KEY").is_some()
+    {
+        return Err("Configure both Turnstile keys".into());
+    }
+    if identity::config("MFA_KEY").is_some() && !security::configured() {
+        return Err("MFA_KEY must contain 64 lowercase hex characters".into());
+    }
     let port = env::var("PORT")?.parse::<u16>()?;
     let origin = env::var("CORS_ORIGIN")?.parse::<HeaderValue>()?;
     let secure_cookie = origin.as_bytes().starts_with(b"https://");
@@ -60,9 +72,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         db: db.clone(),
         redis,
         secure_cookie,
+        changes: tokio::sync::broadcast::channel(1024).0,
     };
+    telemetry::start(state.clone()).await?;
     let worker = tokio::spawn(reminders::worker(state.clone()));
+    let events = tokio::spawn(collaboration::listen(state.clone()));
+    let cleanup = tokio::spawn(collaboration::cleanup(db.clone()));
     let app = Router::new()
+        .route("/api/profile/mfa", axum::routing::post(security::change))
+        .route("/api/events", get(collaboration::events))
+        .route("/api/agenda", get(collaboration::agenda))
+        .route("/api/trash", get(collaboration::trash))
+        .route(
+            "/api/todos/{id}/restore",
+            axum::routing::post(collaboration::restore),
+        )
+        .route(
+            "/api/todos/{id}/comments",
+            get(collaboration::comments).post(collaboration::post),
+        )
+        .route(
+            "/api/notifications",
+            get(collaboration::inbox).post(collaboration::read),
+        )
         .route("/api/auth/options", get(identity::options))
         .route("/api/auth/google", get(identity::google_start))
         .route("/api/auth/google/callback", get(identity::google_callback))
@@ -98,6 +130,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::middleware::from_fn(auth::protect))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
+        .layer(axum::middleware::from_fn(telemetry::record))
         .with_state(state);
 
     let listener = TcpListener::bind(("0.0.0.0", port)).await?;
@@ -105,6 +138,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown())
         .await?;
+    events.abort();
+    cleanup.abort();
     worker.abort();
     db.close().await;
     Ok(())

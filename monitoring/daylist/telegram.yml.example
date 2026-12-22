@@ -1,0 +1,12 @@
+route:
+  receiver: telegram
+  group_by: [alertname, service]
+  repeat_interval: 4h
+receivers:
+  - name: telegram
+    telegram_configs:
+      - bot_token_file: /run/secrets/alert_bot
+        chat_id: -1000000000000  # Placeholder. Replace in the private copy before enabling.
+        send_resolved: true
+        parse_mode: HTML
+        message: '{{ .Status }} · {{ range .Alerts }}{{ .Annotations.summary }} {{ end }}'

@@ -1,3 +1,4 @@
+import { Mfa } from './Mfa'
 import { useEffect, useState } from 'react'
 import { BellRing, CheckCircle2, Clock3, Repeat2, UserRound } from 'lucide-react'
 import {
@@ -224,6 +225,7 @@ export function Settings({ account, close }: { account: Account; close: () => vo
       <p className="mb-4 break-all font-semibold">@{account.username}</p>
       {profile && options && (
         <fieldset disabled={busy} className="space-y-4 text-sm">
+          {!profile.google && options.mfa && <Mfa initial={profile.mfa} />}
           {profile.google ? (
             <p>Đăng nhập bằng Google. Quản lý mật khẩu tại Google.</p>
           ) : (

@@ -1,4 +1,6 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useUpdates, Calendar, Trash, MyDay, Thread, Inbox } from './Workspace'
+import { CalendarDays, CalendarCheck, MessageCircle } from 'lucide-react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import {
   Moon,
   Sun,
@@ -42,8 +44,11 @@ import landscape from './landscape.svg'
 const nav = [
   ['list', 'Danh sách', List],
   ['board', 'Kanban', Columns3],
+  ['day', 'Ngày của tôi', CalendarCheck],
+  ['calendar', 'Lịch', CalendarDays],
   ['stats', 'Thống kê', ChartColumn],
   ['activity', 'Lịch sử', History],
+  ['trash', 'Thùng rác', Trash2],
   ['members', 'Thành viên', Users],
 ] as const
 type View = (typeof nav)[number][0]
@@ -53,6 +58,12 @@ export function Planner({ account, onLogout }: { account: Account; onLogout: () 
   const [dark, setDark] = useState(() => localStorage.getItem('daylist.theme') === 'dark')
   const [teams, setTeams] = useState<Team[]>([])
   const [space, setSpace] = useState('')
+  const version = useUpdates()
+  const [thread, setThread] = useState('')
+  function show(workspace: string | null, task: string) {
+    setSpace(workspace || '')
+    setThread(task)
+  }
   const [modal, setModal] = useState<Dialog>(null)
   const [error, setError] = useState('')
   const [newName, setNewName] = useState('')
@@ -65,9 +76,15 @@ export function Planner({ account, onLogout }: { account: Account; onLogout: () 
   useEffect(() => {
     void api
       .teams()
-      .then(setTeams)
+      .then((next) => {
+        setTeams(next)
+        if (space && !next.some((t) => t.id === space)) {
+          setSpace('')
+          setThread('')
+        }
+      })
       .catch((e) => setError(e.message))
-  }, [])
+  }, [version, space])
   async function createTeam() {
     try {
       const id = await request<string>('/workspaces', 'POST', { name: newName })
@@ -96,7 +113,10 @@ export function Planner({ account, onLogout }: { account: Account; onLogout: () 
                 .then(setTeams)
                 .catch((e) => setError(e.message))
             }
-            onChange={(e) => setSpace(e.target.value)}
+            onChange={(e) => {
+              setThread('')
+              setSpace(e.target.value)
+            }}
           >
             <option value="">Cá nhân</option>
             {teams.map((t) => (
@@ -118,6 +138,7 @@ export function Planner({ account, onLogout }: { account: Account; onLogout: () 
           </button>
         </div>
         <div className="flex items-center gap-1">
+          <Inbox version={version} open={show} />
           <button
             className="icon-btn"
             aria-label={dark ? 'Chế độ sáng' : 'Chế độ tối'}
@@ -171,12 +192,34 @@ export function Planner({ account, onLogout }: { account: Account; onLogout: () 
         </Modal>
       )}
       {!modal && error && <p role="alert">{error}</p>}
-      <Space key={space} team={team} account={account} />
+      <Space
+        key={space}
+        version={version}
+        thread={thread}
+        setThread={setThread}
+        jump={show}
+        team={team}
+        account={account}
+      />
     </main>
   )
 }
 
-function Space({ team, account }: { team?: Team; account: Account }) {
+function Space({
+  team,
+  account,
+  version,
+  thread,
+  setThread,
+  jump,
+}: {
+  team?: Team
+  account: Account
+  version: number
+  thread: string
+  setThread: (id: string) => void
+  jump: (workspace: string | null, task: string) => void
+}) {
   const id = team?.id || ''
   const [view, setView] = useState<View>('list')
   const [items, setItems] = useState<Todo[]>([])
@@ -198,22 +241,27 @@ function Space({ team, account }: { team?: Team; account: Account }) {
   const [loaded, setLoaded] = useState(false)
   const role = people.find((p) => p.id === account.id)?.role || team?.role || 'admin'
   const manage = role !== 'member'
+  const sequence = useRef(0)
   const refresh = useCallback(async () => {
+    const current = ++sequence.current
     const [data, members, events] = await Promise.all([
       tasks(id).list(),
       id ? api.members(id) : [],
       tasks(id).history(),
     ])
+    if (current !== sequence.current) return
     setItems(data)
     setPeople(members)
     setHistory(events)
     setLoaded(true)
   }, [id])
   const load = useCallback(async () => {
+    const current = sequence.current + 1
     try {
       setError('')
       await refresh()
     } catch (e) {
+      if (current !== sequence.current) return
       setError((e as Error).message)
       setItems([])
       setPeople([])
@@ -224,7 +272,7 @@ function Space({ team, account }: { team?: Team; account: Account }) {
     void load()
     window.addEventListener('focus', load)
     return () => window.removeEventListener('focus', load)
-  }, [load])
+  }, [load, version])
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(''), 2400)
@@ -291,6 +339,7 @@ function Space({ team, account }: { team?: Team; account: Account }) {
   const visible = group.filter(tabs.find((t) => t[0] === filter)![2])
   const done = items.filter((t) => t.completed).length
   const work = view === 'list' || view === 'board'
+  const reading = items.find((t) => t.id === thread)
   function task(t: Todo) {
     const allowed = manage || t.assignee === account.id
     const Check = t.completed ? CircleCheck : t.status === 'doing' ? CircleDot : Circle
@@ -317,9 +366,23 @@ function Space({ team, account }: { team?: Team; account: Account }) {
         </button>
         <div className="task-content">
           <strong>{t.title}</strong>
+          {t.checklist.length > 0 && (
+            <small className="block text-pine">
+              Việc con · {t.checklist.filter((s) => s.done).length}/{t.checklist.length} ·{' '}
+              {Math.round((t.checklist.filter((s) => s.done).length * 100) / t.checklist.length)}%
+            </small>
+          )}
           <Details item={t} people={people} />
         </div>
         <div className="task-actions">
+          <button
+            className="icon-btn"
+            aria-label={'Trao đổi ' + t.title}
+            title="Mô tả và bình luận"
+            onClick={() => setThread(t.id)}
+          >
+            <MessageCircle />
+          </button>
           <select
             aria-label={'Trạng thái ' + t.title}
             value={t.status}
@@ -354,6 +417,7 @@ function Space({ team, account }: { team?: Team; account: Account }) {
         {dialog === 'delete' && selected?.id === t.id && (
           <Modal name="Xóa công việc?" close={() => setDialog(null)}>
             <p className="mb-4 break-words">{t.title}</p>
+            <p className="mb-4 text-muted">Có thể khôi phục từ Thùng rác trong 30 ngày.</p>
             <button
               disabled={busy}
               className="primary w-full bg-red-700"
@@ -392,7 +456,7 @@ function Space({ team, account }: { team?: Team; account: Account }) {
       </section>
       <nav>
         {nav
-          .filter(([k]) => k !== 'members' || team)
+          .filter(([k]) => (k !== 'members' || team) && (k !== 'trash' || manage))
           .map(([k, label, Icon]) => (
             <button
               key={k}
@@ -571,6 +635,30 @@ function Space({ team, account }: { team?: Team; account: Account }) {
             </div>
           )}
         </>
+      )}
+      {view === 'day' && <MyDay version={version} open={jump} />}
+      {view === 'calendar' && (
+        <Calendar
+          items={items}
+          manage={manage}
+          open={setThread}
+          reschedule={(t, due_at) =>
+            run(write(() => tasks(id).update(t.id, { due_at }), 'Đã đổi hạn.'))
+          }
+        />
+      )}
+      {view === 'trash' && manage && <Trash id={id} version={version} refresh={refresh} />}
+      {reading && (
+        <Thread
+          key={reading.id}
+          version={version}
+          id={id}
+          task={reading}
+          people={people}
+          manage={manage}
+          refresh={refresh}
+          close={() => setThread('')}
+        />
       )}
       {view === 'stats' && <Dashboard items={items} />}
       {view === 'members' && (

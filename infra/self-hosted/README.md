@@ -64,13 +64,13 @@ Vagrant ưu tiên biến môi trường `TODO_ORIGIN`, sau đó đọc `.local/o
 
 ## Bật GitHub Actions CD
 
-Workflow mẫu `deploy.workflow.yml` chỉ chạy trên repo private từ nhánh mặc định, sau khi được kích hoạt thủ công. Pipeline AWS hiện tại có thể cùng tồn tại. Nếu repo nguồn public, dùng một repo private riêng cho CD và điều chỉnh bước checkout/image build tương ứng trước khi bật runner.
+[Workflow VMware](../../.github/workflows/vmware.yml) chỉ chạy sau CI của một push thay đổi ứng dụng trên main ở repo private có biến `VMWARE_DEPLOY_ENABLED=true`. Với repo public, dùng bản sao private chứa đầy đủ source và workflow, giới hạn quyền push vào main. Không đăng ký runner nội bộ với repo public.
 
 1. Chạy `$env:TODO_RUNNER = '1'` rồi `vagrant up todo-runner --provider=vmware_desktop`. Đăng ký runner cấp repository trong Settings → Actions → Runners, thêm nhãn `todo-vmware`, rồi cài nó làm service. Giữ biến `TODO_RUNNER=1` khi thao tác với VM này.
-2. Tạo cặp khóa Ed25519 dành riêng cho deploy. Chuyển **public key** vào VM app (ví dụ `/tmp/todo-deploy.pub`) qua phiên Vagrant quản trị, rồi chạy `sudo bash /tmp/todo-guest/enable-cd.sh /tmp/todo-deploy.pub`. Khóa chỉ được dùng từ IP runner và chỉ gọi script cập nhật image. Lưu **private key** trong GitHub Environment `vmware` dưới tên `TODO_DEPLOY_SSH_KEY`.
+2. Tạo cặp khóa Ed25519 dành riêng cho deploy. Chuyển **public key** vào VM app (ví dụ `/tmp/todo-deploy.pub`) qua phiên Vagrant quản trị, rồi chạy `sudo bash /tmp/todo-guest/enable-cd.sh /tmp/todo-deploy.pub owner/repo` (thay bằng đường dẫn repo private viết thường). Khóa chỉ được dùng từ IP runner và chỉ gọi script cập nhật image. Lưu **private key** trong GitHub Environment `vmware` dưới tên `TODO_DEPLOY_SSH_KEY`.
 3. Qua console Vagrant đã tin cậy, đọc SSH host key bằng `cat /etc/ssh/ssh_host_ed25519_key.pub` trên app. Tạo biến environment `TODO_DEPLOY_KNOWN_HOSTS` có nội dung dạng `192.168.56.20 ssh-ed25519 AAAA...`. Cấu hình environment chỉ triển khai từ nhánh mặc định nếu gói GitHub hỗ trợ.
 4. Cho root trên app đăng nhập GHCR bằng token chỉ đọc package nếu image private. Chạy `sudo docker login ghcr.io -u <github-user>` và nhập token ở prompt. GHCR cần cấp quyền ghi package cho workflow build và quyền đọc cho token dùng ở app.
-5. Từ thư mục này, sao chép workflow bằng `Copy-Item deploy.workflow.yml ../../.github/workflows/deploy-vmware.yml`. Sau khi commit lên nhánh mặc định, chạy **Deploy Todo to VMware** bằng Actions. GitHub build và push image amd64. Runner nội bộ gửi hai digest qua SSH. App pull image, restart và kiểm tra frontend cùng `/health`. Nếu thất bại, script thử khôi phục image trước đó. Nếu SQL migration đã chạy, khôi phục image chỉ hữu ích khi schema vẫn tương thích.
+5. Đặt biến repository `VMWARE_DEPLOY_ENABLED=true` sau khi chuẩn bị runner, environment và SSH. GitHub build và push image amd64. Runner nội bộ gửi hai digest qua SSH. App pull image, restart và kiểm tra frontend cùng `/health`. Nếu thất bại, script thử khôi phục image trước đó. Nếu SQL migration đã chạy, khôi phục image chỉ hữu ích khi schema vẫn tương thích.
 
 ## Kiểm tra và sao lưu
 

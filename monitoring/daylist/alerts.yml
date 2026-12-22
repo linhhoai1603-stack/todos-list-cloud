@@ -1,0 +1,6 @@
+route:
+  receiver: local
+  group_by: [alertname, service]
+  repeat_interval: 4h
+receivers:
+  - name: local

@@ -1,0 +1,59 @@
+services:
+  backend:
+    environment:
+      DAYLIST_MONITORING: "true"
+    networks: [observe]
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=7d"]
+    volumes:
+      - ${OBS_DIR:-./monitoring/daylist}/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ${OBS_DIR:-./monitoring/daylist}/rules.yml:/etc/prometheus/rules.yml:ro
+      - metrics:/prometheus
+    networks: [observe]
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml","--cluster.listen-address=","--storage.path=/alertmanager"]
+    volumes:
+      - ${ALERT_CONFIG:-./monitoring/daylist/alerts.yml}:/etc/alertmanager/alertmanager.yml:ro
+      - alerts:/alertmanager
+    networks: [observe]
+  loki:
+    image: grafana/loki:3.5.5
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/daylist.yml"]
+    volumes:
+      - ${OBS_DIR:-./monitoring/daylist}/loki.yml:/etc/loki/daylist.yml:ro
+      - logdata:/loki
+    networks: [observe]
+  alloy:
+    image: grafana/alloy:v1.11.3
+    restart: unless-stopped
+    command: ["run","--storage.path=/var/lib/alloy/data","/etc/alloy/daylist.alloy"]
+    volumes:
+      - ${OBS_DIR:-./monitoring/daylist}/daylist.alloy:/etc/alloy/daylist.alloy:ro
+    networks: [observe]
+  grafana:
+    image: grafana/grafana:12.2.1
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set a separate Grafana password}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    ports: ["127.0.0.1:13000:3000"]
+    volumes:
+      - ${OBS_DIR:-./monitoring/daylist}/datasources.yml:/etc/grafana/provisioning/datasources/daylist.yml:ro
+      - ${OBS_DIR:-./monitoring/daylist}/dashboards.yml:/etc/grafana/provisioning/dashboards/daylist.yml:ro
+      - ${OBS_DIR:-./monitoring/daylist}/overview.json:/var/lib/daylist/overview.json:ro
+      - grafana_data:/var/lib/grafana
+    networks: [observe]
+networks:
+  observe:
+volumes:
+  metrics:
+  alerts:
+  logdata:
+  grafana_data:

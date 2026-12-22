@@ -11,7 +11,10 @@ url = "2"
 argon2 = "0.5"
 rand_core = { version = "0.6", features = ["getrandom"] }
 sha2 = "0.10"
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
+totp-rs = "5"
+aes-gcm = "0.10"
+data-encoding = "2"
 chrono = { version = "0.4", features = ["serde"] }
 redis = { version = "0.32", default-features = false, features = ["tokio-rustls-comp", "cluster-async", "script"] }
 serde = { version = "1", features = ["derive"] }

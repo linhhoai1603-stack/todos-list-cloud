@@ -5,9 +5,17 @@
 
 Daylist is a task planner for individuals and teams. The **React and TypeScript** client talks to a **Rust API** built with Axum, Tokio and SQLx. PostgreSQL stores tasks and permissions. Redis caches each user's personal list.
 
-The public demo runs on **three Ubuntu VMs** behind a Cloudflare Tunnel. It depends on a single VMware workstation and may be offline when the host is asleep. The repository also includes an [AWS deployment](#aws-deployment) built with Terraform.
+The demo is hosted on **three Ubuntu VMs** behind a Cloudflare Tunnel. It is offline while the workstation or VMs are stopped. Merging to this public repository does not start the lab. The repository also includes an [AWS deployment](#aws-deployment) built with Terraform.
 
 ![Daylist Kanban board with six sample tasks grouped by status](docs/screenshots/kanban.png)
+
+## Planning, collaboration and operations
+
+- **Plan the week.** Add Markdown notes and subtasks, drag deadlines on the monthly calendar, and review assigned work across teams in My Day. Deleted tasks can be restored for 30 days.
+- **Work together.** Discuss a task, mention a teammate and receive notifications over an authenticated WebSocket. PostgreSQL signals committed changes. Clients reload data through the API with current membership checks.
+- **Operate the stack.** Optional Compose overlays provide Grafana, Prometheus, Loki, Alloy, Alertmanager and encrypted PostgreSQL backups. TOTP enrollment uses an application encryption key. Turnstile, VMware delivery and Telegram alerts require separate configuration.
+
+[Setup, restore drill and feature guide in Vietnamese](docs/phases.vi.md)
 
 ## Try the planner
 
@@ -73,6 +81,7 @@ Run against a disposable local stack. These tests create accounts and sample tas
 ```sh
 node scripts/smoke.mjs
 node scripts/planner-test.mjs
+node scripts/extended-test.mjs
 cd frontend
 npm ci
 npx playwright install chromium
@@ -93,7 +102,7 @@ The [smoke test](scripts/smoke.mjs) checks authentication, CRUD, account isolati
 
 [CI run #33](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/runs/50962299085) tested the account and workspace release. Its [Telegram report](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/runs/50963085499) used the [reporting workflow](.github/workflows/telegram.yml). CI notifications use a separate bot configuration from task reminders.
 
-The live VMware lab builds from local sources. The [manual GHCR deployment template](infra/self-hosted/deploy.workflow.yml) requires a private repository and a dedicated runner. It stays outside the active workflows.
+The live VMware lab builds from local sources. The [GHCR deployment workflow](.github/workflows/vmware.yml) runs after successful CI on application changes to main only in a private repository with a dedicated runner and `VMWARE_DEPLOY_ENABLED=true`.
 
 ### AWS deployment
 
