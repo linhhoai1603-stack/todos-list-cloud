@@ -9,9 +9,13 @@ use tokio::{sync::Mutex, time::timeout};
 
 use crate::models::Todo;
 
-const LIST: &str = "todos:v1:list";
 // The hash tag keeps both keys in the same Valkey Cluster slot.
-const VERSION: &str = "{todos:v1:list}:version";
+fn keys(id: uuid::Uuid) -> [String; 2] {
+    [
+        format!("todos:{{{id}}}:list"),
+        format!("todos:{{{id}}}:version"),
+    ]
+}
 const TTL: u64 = 60;
 
 pub enum Lookup {
@@ -126,12 +130,11 @@ async fn attempt<T>(operation: impl Future<Output = RedisResult<T>>) -> Option<T
     None
 }
 
-pub async fn lookup(redis: Cache) -> Lookup {
+pub async fn lookup(redis: Cache, id: uuid::Uuid) -> Lookup {
     let result = redis
         .run(async |conn| {
             redis::cmd("MGET")
-                .arg(LIST)
-                .arg(VERSION)
+                .arg(keys(id).as_slice())
                 .query_async::<(Option<Vec<u8>>, Option<u64>)>(conn)
                 .await
         })
@@ -148,7 +151,7 @@ pub async fn lookup(redis: Cache) -> Lookup {
     Lookup::Miss(version.unwrap_or_default())
 }
 
-pub async fn fill(redis: Cache, version: u64, items: &[Todo]) {
+pub async fn fill(redis: Cache, id: uuid::Uuid, version: u64, items: &[Todo]) {
     // A concurrent write may have invalidated this snapshot during SELECT.
     let script = r#"
         if (redis.call('GET', KEYS[2]) or '0') == ARGV[1] then
@@ -165,8 +168,7 @@ pub async fn fill(redis: Cache, version: u64, items: &[Todo]) {
             redis::cmd("EVAL")
                 .arg(script)
                 .arg(2)
-                .arg(LIST)
-                .arg(VERSION)
+                .arg(keys(id).as_slice())
                 .arg(version)
                 .arg(data)
                 .arg(TTL)
@@ -176,15 +178,14 @@ pub async fn fill(redis: Cache, version: u64, items: &[Todo]) {
         .await;
 }
 
-pub async fn invalidate(redis: Cache) {
+pub async fn invalidate(redis: Cache, id: uuid::Uuid) {
     // The database write already committed. Don't report failure if Redis is down.
     redis
         .run(async |conn| {
             redis::cmd("EVAL")
                 .arg("redis.call('DEL', KEYS[1]) return redis.call('INCR', KEYS[2])")
                 .arg(2)
-                .arg(LIST)
-                .arg(VERSION)
+                .arg(keys(id).as_slice())
                 .query_async::<u64>(conn)
                 .await
         })

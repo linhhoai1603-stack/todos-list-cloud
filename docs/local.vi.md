@@ -18,22 +18,49 @@ Mở [Daylist](http://localhost:18080) và [health check](http://localhost:18080
 - Đổi `WEB_PORT` nếu cổng đang bận. `PORT` là cổng nội bộ của Axum. `VITE_API_URL` là tiền tố API công khai khi build, mặc định `/api`. Khi đổi, build lại frontend. `CORS_ORIGIN` phải khớp chính xác origin được phép.
 - PostgreSQL khởi tạo role ứng dụng từ `postgres/init.sql` khi volume còn trống. API tự chạy migration khi khởi động. Thay đổi mật khẩu trong `.env` không tự đổi mật khẩu trên volume cũ.
 
+## Tài khoản và phiên đăng nhập
+
+Chọn **Tạo tài khoản** trên màn hình đăng nhập. Tên đăng nhập có 3–32 ký tự gồm chữ Latin không dấu, số, dấu chấm, gạch ngang hoặc gạch dưới. Tên được chuyển về chữ thường. Mật khẩu dài 8–128 ký tự. Đăng ký thành công sẽ tự đăng nhập. Chọn **Đăng xuất** ở góc trên bên phải để kết thúc phiên trên trình duyệt hiện tại.
+
+Cookie HttpOnly có thời hạn tối đa 7 ngày. API lưu mã băm của token phiên trong PostgreSQL. Các yêu cầu POST, PATCH và DELETE cần header `X-Daylist: 1`. Dùng JSON cho dữ liệu đầu vào và gửi kèm cookie. Các thao tác TODO yêu cầu phiên hợp lệ (401) và trả 404 khi ID không thuộc người dùng. TODO cũ chưa có chủ vẫn nằm trong dữ liệu, không tự động gán cho tài khoản mới.
+
+## Dùng Daylist
+
+- Nhấn Enter để thêm nhanh. **Chi tiết** cho phép đặt ưu tiên, trạng thái, danh mục, thẻ, hạn, lặp và nhắc qua Telegram. Hạn được nhập theo múi giờ trình duyệt. Lịch lặp dùng ngày, tuần, tháng theo giờ UTC trên database. Khi hoàn thành một việc lặp, hệ thống tạo một việc mới tính từ hạn trước. Mở lại rồi hoàn thành lần nữa không tạo trùng.
+- Dùng **Kanban** để kéo thả hoặc dùng ô trạng thái trên từng thẻ khi sử dụng điện thoại. **Thống kê** hiển thị tiến độ và mức ưu tiên của các việc còn lại. **Lịch sử** lưu 100 hoạt động gần nhất của không gian đang mở. Giao diện sáng hoặc tối được ghi nhớ trên thiết bị.
+- Chọn biểu tượng thư mục có dấu cộng để tạo nhóm. Trong **Thành viên**, thêm người đã có tài khoản bằng tên đăng nhập. Thành viên mới tải lại trang và chọn nhóm ở đầu trang. Chọn người nhận ở **Chi tiết**. Danh sách nhóm đọc trực tiếp PostgreSQL sau khi kiểm tra quyền. Danh sách cá nhân dùng Redis riêng.
+
+| Vai trò | Quyền |
+| --- | --- |
+| Quản trị viên | Người tạo nhóm, quản lý thành viên, vai trò và mọi công việc |
+| Quản lý | Tạo, sửa, giao, xóa và đổi trạng thái mọi việc trong nhóm |
+| Thành viên | Xem nhóm, chỉ đổi trạng thái việc được giao cho mình |
+
+## Khôi phục mật khẩu
+
+1. Dùng [localhost:18080](http://localhost:18080) và mở **Tài khoản**. Nhập email và chọn **Gửi thư xác minh**.
+2. Mở [Mailpit](http://localhost:18025), mở liên kết trong cùng trình duyệt đang đăng nhập và nhấn **Xác nhận**. Mailpit chỉ là hộp thư thử trên máy, không gửi ra Internet. Không công khai cổng 18025.
+3. Đăng xuất, chọn **Quên mật khẩu?** và nhập email đã xác minh. Mở thư mới trong Mailpit và đặt mật khẩu mới. Link có hiệu lực 20 phút, chỉ dùng một lần và việc đặt lại thu hồi mọi phiên. Mỗi tài khoản được yêu cầu cùng loại thư tối đa một lần mỗi phút.
+
+Muốn gửi thư thật, thay SMTP_HOST, SMTP_FROM, SMTP_USERNAME, SMTP_PASSWORD của backend. Cấu hình bên ngoài dùng STARTTLS trên cổng 587. Tài khoản Google dùng cơ chế khôi phục của Google.
+
+## Tích hợp tùy chọn
+
+Đặt các biến trong .env local và chạy `docker compose up -d --force-recreate --no-deps backend` sau khi thay đổi. Không đặt secret trong biến VITE_*.
+
+- **Google** dùng [OAuth cho ứng dụng web](https://developers.google.com/identity/protocols/oauth2/web-server). Tạo web client với redirect URI chính xác `http://localhost:18080/api/auth/google/callback`, trùng origin CORS_ORIGIN. Đặt GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET. Mở Daylist qua đúng host localhost. Tài khoản Google được nhận diện bằng sub, không tự ghép với tài khoản mật khẩu.
+- **Telegram** dùng DAYLIST_BOT_TOKEN của một bot riêng do BotFather cấp. Dùng một backend polling, không đặt webhook hay dùng chung bot với CI. Trong **Tài khoản** chọn **Kết nối Telegram**, mở link và nhấn Start trong vòng 10 phút, đợi 15 giây rồi kiểm tra kết nối. Việc cá nhân nhắc cho chủ tài khoản. Việc nhóm chỉ nhắc cho người được giao đã kết nối. Đồng hồ trong tin nhắn dùng UTC+7. Worker quét mỗi 15 giây, thử lại sau một phút khi gửi thất bại, bỏ qua công việc hoàn thành hoặc quá hạn hơn 5 phút. Gửi Telegram sẽ chuyển tiêu đề và hạn cho Telegram.
+
 ## Kiểm thử
 
 ```sh
 node scripts/smoke.mjs http://127.0.0.1:18080
+node scripts/planner-test.mjs
 ```
 
-Chạy khi không có người khác ghi dữ liệu. Script tạo và xóa một TODO thử nghiệm, kiểm tra health, validation, CRUD, mã lỗi và cache. Dockerfile backend cũng chạy unit test trước khi tạo image.
+Chỉ chạy các script trên môi trường thử với Mailpit mặc định. Smoke test tạo tài khoản ngẫu nhiên để kiểm tra quyền truy cập chéo, đăng xuất, CRUD và cache. Planner test kiểm tra phân quyền, lịch lặp, email và thu hồi phiên. Chạy `npm --prefix frontend run e2e` sau khi cài Chromium của Playwright để kiểm thử trình duyệt. Các tài khoản thử vẫn tồn tại nếu dùng volume lâu dài.
 
-Để xem trực tiếp cache, chạy trong PowerShell (trên Linux/macOS thay `curl.exe` bằng `curl`).
-
-```powershell
-docker compose exec -T redis redis-cli DEL todos:v1:list
-curl.exe -i http://localhost:18080/api/todos
-curl.exe -i http://localhost:18080/api/todos
-docker compose exec -T redis redis-cli TTL todos:v1:list
-```
+Để xem cache trong trình duyệt, đăng nhập, mở Network trong DevTools, thêm một việc rồi nhấn nút tải lại của Daylist hai lần. Xem header trả về của hai yêu cầu GET /api/todos.
 
 Lần đầu trả `X-Cache: MISS`, lần sau trả `HIT`. TTL tối đa 60 giây. Thêm, sửa hoặc xóa trên giao diện rồi gọi GET ngay sẽ thấy `MISS`. Khi Redis mất kết nối sau startup, GET có thể trả `BYPASS` và đọc PostgreSQL. Nếu thao tác xóa cache thất bại, bản cũ có thể tồn tại đến khi hết TTL.
 
@@ -41,6 +68,10 @@ Lần đầu trả `X-Cache: MISS`, lần sau trả `HIT`. TTL tối đa 60 giâ
 | --- | --- |
 | GET /live | 200 khi tiến trình còn phản hồi |
 | GET /health | 200 khi cả hai kết nối tốt, 503 nếu có lỗi |
+| POST /api/auth/register | username và password → 201 và cookie, trùng tên → 409 |
+| POST /api/auth/login | username và password → 200 và cookie, sai thông tin → 401 |
+| GET /api/auth/me | 200 kèm id và username hoặc 401 |
+| POST /api/auth/logout | 204, thu hồi phiên và xóa cookie |
 | GET /api/todos | 200, danh sách mới nhất trước |
 | POST /api/todos | `{"title":"Đọc sách"}` → 201 |
 | PATCH /api/todos/{id} | `{"completed":true}` hoặc `title` hoặc cả hai → 200 |
@@ -50,4 +81,4 @@ Tiêu đề dài 1–255 ký tự sau khi bỏ khoảng trắng hai đầu. API 
 
 ## Triển khai
 
-Compose chỉ công bố Nginx trên loopback. Đây là danh sách dùng chung, chưa có xác thực người dùng. Trước khi công khai, đặt sau gateway có HTTPS, xác thực và giới hạn tần suất. Quản lý bí mật ngoài Git, sao lưu PostgreSQL và dùng `/live` cho liveness, `/health` cho readiness. Với cơ sở dữ liệu quản lý sẵn, cấp role có quyền chạy migration trên schema đích. Không đưa bí mật vào `VITE_*`.
+Compose chỉ mở Nginx và hộp thư thử Mailpit trên loopback. Khi triển khai công khai, bỏ Mailpit và dùng SMTP thật. Cấu hình HTTPS, đặt CORS_ORIGIN đúng origin HTTPS để cookie có cờ Secure và giới hạn tần suất tại gateway. Quản lý bí mật ngoài Git, sao lưu PostgreSQL và dùng `/live` cho liveness, `/health` cho readiness. Không đưa bí mật vào `VITE_*`.

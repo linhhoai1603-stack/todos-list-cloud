@@ -1,4 +1,11 @@
 services:
+  mailpit:
+    image: axllent/mailpit:v1.24.2
+    restart: unless-stopped
+    networks: [data, web]
+    ports:
+      - "127.0.0.1:${MAIL_PORT:-18025}:8025"
+
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -44,6 +51,13 @@ services:
       PORT: ${PORT:?Set PORT}
       CORS_ORIGIN: ${CORS_ORIGIN:?Set CORS_ORIGIN}
       RUST_LOG: ${RUST_LOG:-info}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_FROM: ${SMTP_FROM:-noreply@daylist.local}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      DAYLIST_BOT_TOKEN: ${DAYLIST_BOT_TOKEN:-}
     depends_on:
       postgres:
         condition: service_healthy
