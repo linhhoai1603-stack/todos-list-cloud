@@ -130,6 +130,7 @@ jobs:
           exit-code: '1'
       - run: docker compose up --no-build -d --wait --wait-timeout 150
       - run: node scripts/smoke.mjs
+      - run: node scripts/planner-test.mjs
       - working-directory: frontend
         run: |
           npm ci

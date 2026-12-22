@@ -3,16 +3,40 @@ export interface Todo {
   title: string
   completed: boolean
   created_at: string
+  account_id: string
+  status: Status
+  priority: Priority
+  category: string
+  tags: string[]
+  assignee: string | null
+  due_at: string | null
+  recurrence: 'none' | 'daily' | 'weekly' | 'monthly'
+  remind_minutes: number | null
+  next_created: boolean
 }
 
-const endpoint = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '') + '/todos'
+export type Status = 'todo' | 'doing' | 'done'
+export type Priority = 'low' | 'medium' | 'high' | 'urgent'
+export type Changes = Partial<
+  Omit<Todo, 'account_id' | 'id' | 'created_at' | 'completed' | 'next_created'>
+>
+export type Role = 'admin' | 'manager' | 'member'
+export type Team = { id: string; name: string; role: Role }
+export type Person = Account & { role: Role }
+export type Activity = { id: number; at: string; actor: string; action: string; detail: string }
+export type Profile = { email: string | null; telegram: boolean; google: boolean }
+export type Options = { google: boolean; telegram: boolean; mail: boolean }
+export type Account = { id: string; username: string }
+export type Credentials = { username: string; password: string }
+export const endpoint = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
 
-async function request<T>(path = '', method = 'GET', data?: unknown): Promise<T> {
+export async function request<T>(path = '', method = 'GET', data?: unknown): Promise<T> {
   let response: Response
   try {
     response = await fetch(endpoint + path, {
       method,
-      headers: data ? { 'Content-Type': 'application/json' } : {},
+      credentials: 'include',
+      headers: method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-Daylist': '1' },
       body: data ? JSON.stringify(data) : undefined,
       signal: AbortSignal.timeout(15000),
     })
@@ -20,6 +44,10 @@ async function request<T>(path = '', method = 'GET', data?: unknown): Promise<T>
     throw new Error('Mất kết nối. Hãy tải lại danh sách để kiểm tra.')
   }
   if (response.status === 204) return undefined as T
+  if (response.status === 401 && path === '/auth/me') return null as T
+  if (response.status === 401 && !path.startsWith('/auth/')) {
+    window.dispatchEvent(new Event('session-expired'))
+  }
   const payload = await response.json().catch(() => null)
   if (!response.ok || payload === null) {
     throw new Error(payload?.error || 'Không thể xử lý yêu cầu. Hãy thử lại.')
@@ -28,9 +56,22 @@ async function request<T>(path = '', method = 'GET', data?: unknown): Promise<T>
 }
 
 export const api = {
-  list: () => request<Todo[]>(),
-  create: (title: string) => request<Todo>('', 'POST', { title }),
-  update: (id: string, changes: Partial<Pick<Todo, 'title' | 'completed'>>) =>
-    request<Todo>('/' + id, 'PATCH', changes),
-  remove: (id: string) => request<void>('/' + id, 'DELETE'),
+  me: () => request<Account | null>('/auth/me'),
+  auth: (mode: 'register' | 'login', data: Credentials) =>
+    request<Account>('/auth/' + mode, 'POST', data),
+  logout: () => request<void>('/auth/logout', 'POST'),
+  options: () => request<Options>('/auth/options'),
+  teams: () => request<Team[]>('/workspaces'),
+  members: (id: string) => request<Person[]>('/workspaces/' + id + '/members'),
+  profile: () => request<Profile>('/profile'),
+}
+export function tasks(team: string) {
+  const scope = team ? '?workspace=' + encodeURIComponent(team) : ''
+  return {
+    list: () => request<Todo[]>('/todos' + scope),
+    create: (data: Changes) => request<Todo>('/todos' + scope, 'POST', data),
+    update: (id: string, data: Changes) => request<Todo>('/todos/' + id + scope, 'PATCH', data),
+    remove: (id: string) => request<void>('/todos/' + id + scope, 'DELETE'),
+    history: () => request<Activity[]>('/activity' + scope),
+  }
 }

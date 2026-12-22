@@ -1,7 +1,7 @@
 use std::{future::Future, time::Duration};
 
 use axum::{
-    extract::{rejection::JsonRejection, Path, State},
+    extract::{rejection::JsonRejection, Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -10,12 +10,21 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
+    auth::Account,
     cache::{self, Lookup},
-    models::{valid_title, CreateTodo, Todo, UpdateTodo},
+    models::{valid_title, Todo, UpdateTodo},
+    teams::Scope,
     AppState,
 };
 
 pub enum ApiError {
+    Unauthorized,
+    InvalidLogin,
+    Forbidden,
+    Taken,
+    Busy,
+    Internal,
+    Integration,
     BadInput(&'static str),
     NotFound,
     Database(sqlx::Error),
@@ -30,6 +39,25 @@ impl From<sqlx::Error> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
+            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "Vui lòng đăng nhập lại."),
+            Self::InvalidLogin => (
+                StatusCode::UNAUTHORIZED,
+                "Tên đăng nhập hoặc mật khẩu không đúng.",
+            ),
+            Self::Forbidden => (StatusCode::FORBIDDEN, "Yêu cầu không hợp lệ."),
+            Self::Taken => (StatusCode::CONFLICT, "Tên đăng nhập này đã được sử dụng."),
+            Self::Busy => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "Quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
+            ),
+            Self::Integration => (
+                StatusCode::BAD_GATEWAY,
+                "Không kết nối được dịch vụ. Vui lòng kiểm tra cấu hình.",
+            ),
+            Self::Internal => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Không thể xác thực. Vui lòng thử lại.",
+            ),
             Self::BadInput(message) => (StatusCode::BAD_REQUEST, message),
             Self::NotFound => (StatusCode::NOT_FOUND, "Không tìm thấy tài nguyên."),
             Self::Database(error) => {
@@ -48,7 +76,7 @@ pub async fn not_found() -> ApiError {
     ApiError::NotFound
 }
 
-fn body<T>(payload: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
+pub(crate) fn body<T>(payload: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
     payload.map(|Json(value)| value).map_err(|_| {
         ApiError::BadInput("Dữ liệu JSON không hợp lệ. Hãy kiểm tra các trường đã gửi.")
     })
@@ -85,80 +113,207 @@ pub async fn health(State(state): State<AppState>) -> impl IntoResponse {
     )
 }
 
-pub async fn list(State(state): State<AppState>) -> Result<impl IntoResponse, ApiError> {
-    let cached = cache::lookup(state.redis.clone()).await;
+pub async fn list(
+    State(state): State<AppState>,
+    account: Account,
+    Query(scope): Query<Scope>,
+) -> Result<impl IntoResponse, ApiError> {
+    if let Some(group) = scope.workspace {
+        let mut tx = state.db.begin().await?;
+        scope.role(&mut tx, account.id).await?;
+        let rows = sqlx::query_as::<_, Todo>(
+            "SELECT * FROM todos WHERE workspace=$1 ORDER BY created_at DESC,id DESC",
+        )
+        .bind(group)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        return Ok(([("x-cache", "BYPASS")], Json(rows)));
+    }
+    let cached = cache::lookup(state.redis.clone(), account.id).await;
     let (source, items) = match cached {
         Lookup::Hit(items) => ("HIT", items),
         lookup => {
-            let items = sqlx::query_as::<_, Todo>(
-                "SELECT id, title, completed, created_at FROM todos ORDER BY created_at DESC, id DESC",
-            )
-            .fetch_all(&state.db)
-            .await?;
+            let items=sqlx::query_as::<_,Todo>("SELECT * FROM todos WHERE account_id=$1 AND workspace IS NULL ORDER BY created_at DESC, id DESC")
+                .bind(account.id).fetch_all(&state.db).await?;
             if let Lookup::Miss(version) = lookup {
-                cache::fill(state.redis, version, &items).await;
+                cache::fill(state.redis, account.id, version, &items).await;
                 ("MISS", items)
             } else {
                 ("BYPASS", items)
             }
         }
     };
-    Ok((
-        [("x-cache", source), ("cache-control", "no-store")],
-        Json(items),
-    ))
+    Ok(([("x-cache", source)], Json(items)))
 }
 
 pub async fn create(
+    account: Account,
     State(state): State<AppState>,
-    payload: Result<Json<CreateTodo>, JsonRejection>,
-) -> Result<impl IntoResponse, ApiError> {
+    Query(scope): Query<Scope>,
+    payload: Result<Json<UpdateTodo>, JsonRejection>,
+) -> Result<(StatusCode, Json<Todo>), ApiError> {
     let data = body(payload)?;
-    let todo = sqlx::query_as::<_, Todo>(
-        "INSERT INTO todos (title) VALUES ($1) RETURNING id, title, completed, created_at",
+    let name = title(data.title.as_deref().unwrap_or(""))?;
+    let mut tx = state.db.begin().await?;
+    let role = scope.role(&mut tx, account.id).await?;
+    if role == "member" {
+        return Err(ApiError::Forbidden);
+    }
+    let item = sqlx::query_as(
+        "INSERT INTO todos(title,account_id,workspace) VALUES($1,$2,$3) RETURNING *",
     )
-    .bind(title(&data.title)?)
-    .fetch_one(&state.db)
+    .bind(name)
+    .bind(account.id)
+    .bind(scope.workspace)
+    .fetch_one(&mut *tx)
     .await?;
-    cache::invalidate(state.redis).await;
-    Ok((StatusCode::CREATED, Json(todo)))
+    let saved = save(&mut tx, item, data).await?;
+    scope
+        .log(&mut tx, account.id, "Thêm việc", &saved.title)
+        .await?;
+    tx.commit().await?;
+    if scope.workspace.is_none() {
+        cache::invalidate(state.redis, account.id).await;
+    }
+    Ok((StatusCode::CREATED, Json(saved)))
+}
+
+async fn locked(
+    tx: &mut crate::teams::Tx<'_>,
+    scope: Scope,
+    user: Uuid,
+    id: &str,
+) -> Result<Todo, ApiError> {
+    sqlx::query_as("SELECT * FROM todos WHERE id=$1 AND (workspace=$2 OR ($2 IS NULL AND workspace IS NULL AND account_id=$3)) FOR UPDATE")
+ .bind(parse_id(id)?).bind(scope.workspace).bind(user).fetch_optional(&mut **tx).await?.ok_or(ApiError::NotFound)
+}
+
+async fn save(
+    tx: &mut crate::teams::Tx<'_>,
+    old: Todo,
+    data: UpdateTodo,
+) -> Result<Todo, ApiError> {
+    let status = data.status.unwrap_or_else(|| match data.completed {
+        Some(true) => "done".into(),
+        Some(false) => "todo".into(),
+        None => old.status.clone(),
+    });
+    let priority = data.priority.unwrap_or(old.priority);
+    let recurrence = data.recurrence.unwrap_or(old.recurrence);
+    let due = data.due_at.unwrap_or(old.due_at);
+    let reminder = data.remind_minutes.unwrap_or(old.remind_minutes);
+    let category = data.category.unwrap_or(old.category);
+    let tags = data.tags.unwrap_or(old.tags);
+    let assignee = data.assignee.unwrap_or(old.assignee);
+    let name = title(data.title.as_deref().unwrap_or(&old.title))?;
+    if !matches!(status.as_str(), "todo" | "doing" | "done")
+        || !matches!(priority.as_str(), "low" | "medium" | "high" | "urgent")
+        || !matches!(recurrence.as_str(), "none" | "daily" | "weekly" | "monthly")
+        || reminder.is_some_and(|m| !(0..=10080).contains(&m))
+        || category.chars().count() > 48
+        || tags.len() > 10
+        || tags
+            .iter()
+            .any(|t| t.trim().is_empty() || t.chars().count() > 32)
+    {
+        return Err(ApiError::BadInput(
+            "Kiểm tra trạng thái, ưu tiên, danh mục và thẻ (tối đa 10 thẻ, 32 ký tự mỗi thẻ).",
+        ));
+    }
+    if (recurrence != "none" || reminder.is_some()) && due.is_none() {
+        return Err(ApiError::BadInput("Chọn hạn để lặp hoặc nhắc việc."));
+    }
+    if let Some(id) = assignee {
+        let valid = sqlx::query_scalar::<_, Uuid>(
+            "SELECT account FROM members WHERE account=$1 AND workspace=$2 FOR SHARE",
+        )
+        .bind(id)
+        .bind(old.workspace)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if valid.is_none() {
+            return Err(ApiError::BadInput("Người nhận không thuộc nhóm."));
+        }
+    }
+    let spawn = status == "done" && !old.completed && recurrence != "none" && !old.next_created;
+    let saved:Todo=sqlx::query_as("UPDATE todos SET title=$2,status=$3,completed=($3='done'),priority=$4,
+        due_at=$5,category=$6,tags=$7,recurrence=$8,assignee=$9,remind_minutes=$10,next_created=next_created OR $11,
+        notified_at=CASE WHEN due_at IS DISTINCT FROM $5 OR assignee IS DISTINCT FROM $9 OR remind_minutes IS DISTINCT FROM $10 THEN NULL ELSE notified_at END,
+        retry_after=NULL WHERE id=$1 RETURNING *")
+        .bind(old.id).bind(name).bind(&status).bind(priority).bind(due).bind(category.trim()).bind(tags)
+        .bind(recurrence).bind(assignee).bind(reminder).bind(spawn).fetch_one(&mut **tx).await?;
+    if spawn {
+        sqlx::query("INSERT INTO todos(account_id,workspace,title,priority,due_at,category,tags,recurrence,assignee,remind_minutes)
+        SELECT account_id,workspace,title,priority,due_at + CASE recurrence WHEN 'daily' THEN interval '1 day' WHEN 'weekly' THEN interval '1 week' ELSE interval '1 month' END,
+        category,tags,recurrence,assignee,remind_minutes FROM todos WHERE id=$1").bind(old.id).execute(&mut **tx).await?;
+    }
+    Ok(saved)
 }
 
 pub async fn update(
+    account: Account,
     State(state): State<AppState>,
+    Query(scope): Query<Scope>,
     Path(id): Path<String>,
     payload: Result<Json<UpdateTodo>, JsonRejection>,
 ) -> Result<Json<Todo>, ApiError> {
     let data = body(payload)?;
-    if data.title.is_none() && data.completed.is_none() {
-        return Err(ApiError::BadInput("Cần cung cấp title hoặc completed."));
+    let details = data.title.is_some()
+        || data.priority.is_some()
+        || data.due_at.is_some()
+        || data.tags.is_some()
+        || data.category.is_some()
+        || data.recurrence.is_some()
+        || data.remind_minutes.is_some()
+        || data.assignee.is_some();
+    if !details && data.completed.is_none() && data.status.is_none() {
+        return Err(ApiError::BadInput("Thiếu nội dung cập nhật."));
     }
-    let todo = sqlx::query_as::<_, Todo>(
-        "UPDATE todos
-         SET title = COALESCE($2, title), completed = COALESCE($3, completed)
-         WHERE id = $1 RETURNING id, title, completed, created_at",
-    )
-    .bind(parse_id(&id)?)
-    .bind(data.title.as_deref().map(title).transpose()?)
-    .bind(data.completed)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(ApiError::NotFound)?;
-    cache::invalidate(state.redis).await;
-    Ok(Json(todo))
+    let mut tx = state.db.begin().await?;
+    let role = scope.role(&mut tx, account.id).await?;
+    let old = locked(&mut tx, scope, account.id, &id).await?;
+    if role == "member" && (details || old.assignee != Some(account.id)) {
+        return Err(ApiError::Forbidden);
+    }
+    let saved = save(&mut tx, old, data).await?;
+    let action = if details {
+        "Sửa việc"
+    } else {
+        match saved.status.as_str() {
+            "done" => "Hoàn thành",
+            "doing" => "Bắt đầu",
+            _ => "Đưa về cần làm",
+        }
+    };
+    scope.log(&mut tx, account.id, action, &saved.title).await?;
+    tx.commit().await?;
+    if scope.workspace.is_none() {
+        cache::invalidate(state.redis, account.id).await;
+    }
+    Ok(Json(saved))
 }
-
 pub async fn remove(
+    account: Account,
     State(state): State<AppState>,
+    Query(scope): Query<Scope>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let result = sqlx::query("DELETE FROM todos WHERE id = $1")
-        .bind(parse_id(&id)?)
-        .execute(&state.db)
-        .await?;
-    if result.rows_affected() == 0 {
-        return Err(ApiError::NotFound);
+    let mut tx = state.db.begin().await?;
+    if scope.role(&mut tx, account.id).await? == "member" {
+        return Err(ApiError::Forbidden);
     }
-    cache::invalidate(state.redis).await;
+    let item = locked(&mut tx, scope, account.id, &id).await?;
+    sqlx::query("DELETE FROM todos WHERE id=$1")
+        .bind(item.id)
+        .execute(&mut *tx)
+        .await?;
+    scope
+        .log(&mut tx, account.id, "Xóa việc", &item.title)
+        .await?;
+    tx.commit().await?;
+    if scope.workspace.is_none() {
+        cache::invalidate(state.redis, account.id).await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }

@@ -3,7 +3,7 @@
 [![CI](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/workflows/ci.yml/badge.svg)](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/workflows/ci.yml)
 [![Deploy to ECS](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/workflows/cd.yml/badge.svg)](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/workflows/cd.yml)
 
-Daylist is a shared task list built with **React, TypeScript and Rust**. The same application runs locally with Docker Compose and on **AWS ECS Fargate**. The deployment pipeline builds ARM64 images, publishes them to ECR and verifies the exact task revision serving traffic.
+Daylist is a personal task list built with **React, TypeScript and Rust**. Create an account, sign in and keep your tasks separate from other users. The current version runs locally with Docker Compose. The deployment pipeline targets **AWS ECS Fargate**.
 
 [Verified deployment](#verified-deployment) · [AWS architecture](#aws-architecture) · [Run locally](#run-locally) · [Hướng dẫn tiếng Việt](docs/local.vi.md)
 
@@ -54,7 +54,7 @@ flowchart TB
 | Bound development costs | Each [service](terraform/modules/service/main.tf) uses 0.25 vCPU and 512 MiB. CloudWatch retains logs for seven days. [ECR](terraform/modules/ecr/main.tf) scans on push and keeps the five newest images per repository. |
 | Make cache behavior observable | The [API](backend/src/handlers.rs) returns `X-Cache` on list reads. Writes invalidate the list. If the cache is unavailable, reads can bypass it and use PostgreSQL. |
 
-**Scope and trade-offs.** [Terraform](terraform/README.md) manages the application stack and references an existing VPC, RDS and ElastiCache. The demo uses one task per service, a single-AZ database and a shared list without authentication. The tested ALB listener used HTTP. Add HTTPS, access controls and rate limits before handling private data. Two subnet zones alone do not provide application redundancy.
+**Scope and trade-offs.** [Terraform](terraform/README.md) manages the application stack and references an existing VPC, RDS and ElastiCache. The historical AWS demo used HTTP and a shared list. The local version adds Argon2id password hashing, server-side sessions and per-account database queries and Redis keys. Configure HTTPS, the corresponding CORS origin and edge rate limits before public deployment.
 
 ## Mobile experience
 
@@ -78,13 +78,7 @@ Open [Daylist](http://localhost:18080) or [check dependency health](http://local
 
 ### Observe the cache
 
-In an isolated local environment, clear the list key and request the same resource twice.
-
-```sh
-docker compose exec -T redis redis-cli DEL todos:v1:list
-curl -i http://localhost:18080/api/todos
-curl -i http://localhost:18080/api/todos
-```
+Select **Tạo tài khoản** to register. Open the browser's Network panel, create a task and click refresh in Daylist twice. Inspect the `X-Cache` response header on the authenticated list requests.
 
 Expect `MISS` followed by `HIT`. Edit a task and the next read should return `MISS`. If invalidation fails, a stale list can remain until the 60-second TTL expires. The process probe at `/live` stays separate from `/health`, which returns 503 if either dependency fails.
 

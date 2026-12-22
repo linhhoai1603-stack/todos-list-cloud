@@ -7,13 +7,18 @@ pub struct Todo {
     pub id: Uuid,
     pub title: String,
     pub completed: bool,
+    pub account_id: Uuid,
+    pub workspace: Option<Uuid>,
+    pub assignee: Option<Uuid>,
+    pub status: String,
+    pub priority: String,
+    pub due_at: Option<DateTime<Utc>>,
+    pub category: String,
+    pub tags: Vec<String>,
+    pub recurrence: String,
+    pub remind_minutes: Option<i32>,
+    pub next_created: bool,
     pub created_at: DateTime<Utc>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CreateTodo {
-    pub title: String,
 }
 
 // Missing PATCH fields are allowed, explicit null values are invalid.
@@ -24,10 +29,27 @@ fn non_null<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<Opti
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateTodo {
+    pub status: Option<String>,
+    pub priority: Option<String>,
+    pub category: Option<String>,
+    pub tags: Option<Vec<String>>,
+    pub recurrence: Option<String>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub assignee: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub due_at: Option<Option<DateTime<Utc>>>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub remind_minutes: Option<Option<i32>>,
     #[serde(default, deserialize_with = "non_null")]
     pub title: Option<String>,
     #[serde(default, deserialize_with = "non_null")]
     pub completed: Option<bool>,
+}
+
+fn nullable<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
 }
 
 pub fn valid_title(raw: &str) -> Option<&str> {

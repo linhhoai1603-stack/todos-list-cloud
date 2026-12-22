@@ -1,6 +1,10 @@
+mod auth;
 mod cache;
 mod handlers;
+mod identity;
 mod models;
+mod reminders;
+mod teams;
 
 use std::{env, time::Duration};
 
@@ -18,6 +22,7 @@ use tracing_subscriber::EnvFilter;
 struct AppState {
     db: PgPool,
     redis: cache::Cache,
+    secure_cookie: bool,
 }
 
 #[tokio::main]
@@ -28,10 +33,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let port = env::var("PORT")?.parse::<u16>()?;
     let origin = env::var("CORS_ORIGIN")?.parse::<HeaderValue>()?;
+    let secure_cookie = origin.as_bytes().starts_with(b"https://");
     let cors = CorsLayer::new()
         .allow_origin(origin)
         .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
-        .allow_headers([CONTENT_TYPE])
+        .allow_credentials(true)
+        .allow_headers([
+            CONTENT_TYPE,
+            axum::http::HeaderName::from_static("x-daylist"),
+        ])
         .expose_headers([axum::http::HeaderName::from_static("x-cache")]);
 
     let db = PgPoolOptions::new()
@@ -46,7 +56,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         env::var("REDIS_CLUSTER").as_deref() == Ok("true"),
     )?;
 
+    let state = AppState {
+        db: db.clone(),
+        redis,
+        secure_cookie,
+    };
+    let worker = tokio::spawn(reminders::worker(state.clone()));
     let app = Router::new()
+        .route("/api/auth/options", get(identity::options))
+        .route("/api/auth/google", get(identity::google_start))
+        .route("/api/auth/google/callback", get(identity::google_callback))
+        .route("/api/auth/forgot", axum::routing::post(identity::forgot))
+        .route("/api/auth/confirm", axum::routing::post(identity::confirm))
+        .route("/api/profile", get(identity::profile))
+        .route(
+            "/api/profile/email",
+            axum::routing::post(identity::verify_request),
+        )
+        .route(
+            "/api/profile/telegram",
+            axum::routing::post(reminders::link).delete(reminders::unlink),
+        )
+        .route("/api/workspaces", get(teams::list).post(teams::create))
+        .route(
+            "/api/workspaces/{id}/members",
+            get(teams::people).post(teams::change),
+        )
+        .route("/api/activity", get(teams::history))
+        .route("/api/auth/register", axum::routing::post(auth::register))
+        .route("/api/auth/login", axum::routing::post(auth::login))
+        .route("/api/auth/logout", axum::routing::post(auth::logout))
+        .route("/api/auth/me", get(auth::me))
         .route("/health", get(handlers::health))
         .route("/live", get(|| async { "ok" }))
         .route("/api/todos", get(handlers::list).post(handlers::create))
@@ -55,18 +95,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::routing::patch(handlers::update).delete(handlers::remove),
         )
         .fallback(handlers::not_found)
+        .layer(axum::middleware::from_fn(auth::protect))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
-        .with_state(AppState {
-            db: db.clone(),
-            redis,
-        });
+        .with_state(state);
 
     let listener = TcpListener::bind(("0.0.0.0", port)).await?;
     tracing::info!(port, "API listening");
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown())
         .await?;
+    worker.abort();
     db.close().await;
     Ok(())
 }
