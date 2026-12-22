@@ -1,0 +1,8 @@
+services:
+  backend:
+    build: /todo-src/backend
+  frontend:
+    build:
+      context: /todo-src/frontend
+      args:
+        VITE_API_URL: /api

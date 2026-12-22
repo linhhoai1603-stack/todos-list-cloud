@@ -1,0 +1,21 @@
+name: todo-app
+services:
+  backend:
+    image: ${BACKEND_IMAGE:?Set BACKEND_IMAGE}
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      CORS_ORIGIN: ${TODO_ORIGIN}
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      REDIS_CLUSTER: "false"
+      RUST_LOG: info
+    security_opt: ["no-new-privileges:true"]
+  frontend:
+    image: ${FRONTEND_IMAGE:?Set FRONTEND_IMAGE}
+    restart: unless-stopped
+    environment:
+      BACKEND_PORT: "3000"
+    ports: ["192.168.56.20:8080:8080"]
+    depends_on: [backend]
+    security_opt: ["no-new-privileges:true"]

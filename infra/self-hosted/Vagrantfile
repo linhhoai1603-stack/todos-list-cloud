@@ -1,0 +1,69 @@
+# frozen_string_literal: true
+require "securerandom"
+require "fileutils"
+
+state = File.join(__dir__, ".local")
+FileUtils.mkdir_p(state)
+secret = File.join(state, "secrets")
+unless File.exist?(secret)
+  File.open(secret, "wx") { |file| file.puts(Array.new(3) { SecureRandom.hex(24) }) }
+end
+_admin, app, redis = File.readlines(secret, chomp: true)
+origin = ENV.fetch("TODO_ORIGIN") do
+  saved = File.join(state, "origin")
+  if File.file?(saved)
+    value = File.read(saved).strip
+    abort "Expected an HTTPS hostname in .local/origin" unless value.match?(%r{\Ahttps://[a-z0-9.-]+\z}i)
+    value
+  else
+    "http://127.0.0.1:28080"
+  end
+end
+root = File.expand_path("../..", __dir__)
+
+Vagrant.configure("2") do |config|
+  config.vm.box = ENV.fetch("TODO_BOX", "bento/ubuntu-24.04")
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  nodes = {
+    "todo-data" => [2, 3072, ["192.168.57.30"]],
+    "todo-app" => [2, 4096, ["192.168.56.20", "192.168.57.20"]],
+    "todo-edge" => [1, 1024, ["192.168.56.10"]]
+  }
+  nodes["todo-runner"] = [1, 1024, ["192.168.56.40"]] if ENV["TODO_RUNNER"] == "1"
+
+  nodes.each do |name, (cpus, ram, networks)|
+    config.vm.define name do |vm|
+      vm.vm.hostname = name
+      if name == "todo-edge"
+        vm.vm.network "forwarded_port", guest: 80, host: 28080, host_ip: "127.0.0.1", id: "todo-http"
+      end
+      networks.each { |ip| vm.vm.network "private_network", ip: ip, netmask: "255.255.255.0" }
+      vm.vm.provider "vmware_desktop" do |provider|
+        provider.vmx["numvcpus"] = cpus.to_s
+        provider.vmx["memsize"] = ram.to_s
+      end
+
+      if name == "todo-app"
+        vm.vm.synced_folder File.join(root, "backend"), "/todo-src/backend"
+        vm.vm.synced_folder File.join(root, "frontend"), "/todo-src/frontend"
+      end
+      vm.vm.provision "shell", inline: "install -d -o vagrant -g vagrant -m 0700 /tmp/todo-guest"
+      Dir.glob(File.join(__dir__, "guest", "*")).each do |file|
+        vm.vm.provision "file", source: file, destination: "/tmp/todo-guest/#{File.basename(file)}"
+      end
+      if name == "todo-data"
+        vm.vm.provision "file", source: File.join(root, "postgres/init.sql"), destination: "/tmp/todo-init.sql"
+      end
+      if name == "todo-app" || name == "todo-data"
+        credentials = secret
+        if name == "todo-app"
+          credentials = File.join(state, "app-secrets")
+          File.write(credentials, [app, redis].join("\n") + "\n", mode: "wb")
+        end
+        vm.vm.provision "file", source: credentials, destination: "/tmp/todo-guest/credentials"
+      end
+      vm.vm.provision "shell", path: File.join(__dir__, "provision.sh"), args: [name, origin]
+    end
+  end
+end

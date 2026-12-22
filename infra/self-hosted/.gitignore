@@ -1,0 +1,10 @@
+.local/
+.vagrant/
+# Keep local Cloudflare credentials and generated files off GitHub.
+.cloudflared/
+cloudflare/*.json
+cloudflare/config.yml
+cloudflare/nginx.conf
+*.dump
+*.vmdk
+*.vmx

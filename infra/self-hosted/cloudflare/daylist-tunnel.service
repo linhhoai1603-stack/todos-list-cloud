@@ -1,0 +1,20 @@
+[Unit]
+Description=Daylist Cloudflare Tunnel
+Wants=network-online.target
+After=network-online.target nginx.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+LoadCredential=connector.json:/etc/daylist-tunnel/connector.json
+LoadCredential=config.yml:/etc/daylist-tunnel/config.yml
+ExecStart=/usr/local/bin/cloudflared tunnel --config %d/config.yml --no-autoupdate run
+Restart=on-failure
+RestartSec=8
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

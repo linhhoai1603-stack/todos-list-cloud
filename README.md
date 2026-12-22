@@ -1,85 +1,108 @@
-# Daylist · A three-tier application on AWS
+# Daylist
 
-[![CI](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/workflows/ci.yml/badge.svg)](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/workflows/ci.yml)
-[![Deploy to ECS](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/workflows/cd.yml/badge.svg)](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/workflows/cd.yml)
+[![CI](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/workflows/ci.yml)
+[**Open shuttlex.io.vn**](https://shuttlex.io.vn) · [Check service health](https://shuttlex.io.vn/health) · [Run locally](#run-locally) · [Hướng dẫn tiếng Việt](docs/local.vi.md)
 
-Daylist is a personal task list built with **React, TypeScript and Rust**. Create an account, sign in and keep your tasks separate from other users. The current version runs locally with Docker Compose. The deployment pipeline targets **AWS ECS Fargate**.
+Daylist is a task planner for individuals and teams. The **React and TypeScript** client talks to a **Rust API** built with Axum, Tokio and SQLx. PostgreSQL stores tasks and permissions. Redis caches each user's personal list.
 
-[Verified deployment](#verified-deployment) · [AWS architecture](#aws-architecture) · [Run locally](#run-locally) · [Hướng dẫn tiếng Việt](docs/local.vi.md)
+The public demo runs on **three Ubuntu VMs** behind a Cloudflare Tunnel. It depends on a single VMware workstation and may be offline when the host is asleep. The repository also includes an [AWS deployment](#aws-deployment) built with Terraform.
 
-![Daylist on desktop with progress, task search and status filters](docs/screenshots/daylist.png)
+![Daylist Kanban board with six sample tasks grouped by status](docs/screenshots/kanban.png)
 
-## Verified deployment
+## Try the planner
 
-The AWS demo has been taken offline. [Replay the delivery pipeline locally](CI-CD.md) without cloud credentials. [Delivery and operations guide](docs/operations.vi.md) covers protected environments, source-based image reuse and optional ECS blue/green rollouts. These upgrades have been tested offline, separately from the historical AWS deployment below.
+Choose **Tạo tài khoản** to register with a unique username and password. Use sample data on the public demo. Add a task with **Thêm**, then open **Kanban** and move it from **Cần làm** to **Đang làm**. Mark it **Đã xong** and open **Thống kê** to see the progress update.
 
-At commit [`5496037`](https://github.com/linhhoai1603-stack/todos-list-cloud/commit/5496037), both ECS services reached their desired count of one task. Both load balancer targets were healthy, and the task definitions matched the image digests published to ECR. The [smoke test](scripts/smoke.mjs) passed against the load balancer, including CRUD, validation and cache invalidation.
+| Filter tasks by status | Set priority and recurrence | Track progress |
+| --- | --- | --- |
+| ![Mobile list with tags and priority levels](docs/screenshots/tasks-mobile.png) | ![Task editor in dark mode](docs/screenshots/task-editor.png) | ![Mobile dashboard with two of six tasks complete](docs/screenshots/progress.png) |
 
-| [CI · 5m 00s](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/runs/50752145360) | [CD · 8m 09s](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/runs/50752581423) |
-| --- | --- |
-| [![Successful CI run with parallel Terraform and integration checks](docs/screenshots/ci.png)](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/runs/50752145360) | [![Successful manual rollout to ECS](docs/screenshots/cd.png)](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/runs/50752581423) |
-| A push to `main` publishes two images after both checks pass. Pull requests run checks only. | A manual deployment runs checks, resolves the published digests and updates the backend before the frontend. |
+- **Personal planning.** Search by title or tag, set deadlines and schedule daily, weekly or monthly repeats. Completing a recurring task creates the next occurrence once.
+- **Team workspaces.** Admins manage roles. Managers assign and edit work. Members can update the status of tasks assigned to them. The activity view shows the latest 100 events.
+- **Optional integrations.** Google sign-in, email recovery and Telegram reminders require separate configuration. The public demo uses username and password sign-in. The screenshots use sample data.
 
-**What changed after a failed rollout check?** The previous script stopped after updating the backend, leaving the frontend on its earlier revision. The [release script](scripts/release.sh) now polls ECS for the requested revision, one completed deployment, zero pending tasks and the expected running count. A rollback to a healthy older revision cannot pass that check.
-
-## AWS architecture
+## How a request reaches the API
 
 ```mermaid
-flowchart TB
-  Browser[Browser] --> ALB
-  subgraph VPC["VPC · us-east-1 · two availability zones"]
-    ALB["Application Load Balancer · public subnets"]
-    subgraph App["Private application subnets · ECS Fargate ARM64"]
-      FE["Nginx · React static files"]
-      BE["Axum · Tokio · SQLx"]
+flowchart TD
+  Browser["Browser"] -->|HTTPS| CF["Cloudflare · shuttlex.io.vn"]
+  subgraph Lab["VMware Workstation · Ubuntu 24.04"]
+    subgraph Edge["todo-edge"]
+      Tunnel["cloudflared"] -->|Loopback 8082| Proxy["Nginx"]
     end
-    ALB -->|Default| FE
-    ALB -->|API and health checks| BE
-    subgraph Data["Private data subnets"]
-      PG[(RDS PostgreSQL 16)]
-      KV[(ElastiCache Valkey)]
+    subgraph App["todo-app"]
+      UI["Nginx · React static files"] -->|API · 3000| API["Rust · Axum"]
     end
-    BE -->|TLS · 5432| PG
-    BE -->|TLS · 6379| KV
-    FE -.-> EP["VPC endpoints"]
-    BE -.-> EP
+    subgraph Data["todo-data"]
+      DB[("PostgreSQL 16")]
+      Cache[("Redis 7")]
+    end
+    Proxy -->|Web network · 8080| UI
+    API -->|Data network · 5432| DB
+    API -->|Data network · 6379| Cache
   end
-  EP -.-> AWS["ECR API and registry · S3 · CloudWatch Logs · Secrets Manager"]
+  CF <-->|Named Tunnel| Tunnel
 ```
 
-| Engineering decision | Implementation |
+[Vagrant](infra/self-hosted/Vagrantfile) provisions the lab with 5 vCPUs and 8 GB of RAM. The app VM connects to both private networks. [Firewall rules](infra/self-hosted/guest/filter.sh) allow only the edge VM to reach the published frontend port and only the app VM to reach the database and cache ports.
+
+| Design choice | How to verify it |
 | --- | --- |
-| Keep tasks private | The [ALB](terraform/alb.tf) routes `/api/*`, `/health` and `/live` directly to Rust. Tasks have no public IP. [Interface endpoints and an S3 gateway endpoint](terraform/vpc_endpoints.tf) provide private access for image pulls, logs and secrets. |
-| Separate build and runtime credentials | GitHub Actions uses [OIDC roles](terraform/github_oidc.tf) for publishing and deployment. ECS injects database and cache URLs from [Secrets Manager](terraform/iam_secrets.tf) into the backend at startup. |
-| Bound development costs | Each [service](terraform/modules/service/main.tf) uses 0.25 vCPU and 512 MiB. CloudWatch retains logs for seven days. [ECR](terraform/modules/ecr/main.tf) scans on push and keeps the five newest images per repository. |
-| Make cache behavior observable | The [API](backend/src/handlers.rs) returns `X-Cache` on list reads. Writes invalidate the list. If the cache is unavailable, reads can bypass it and use PostgreSQL. |
-
-**Scope and trade-offs.** [Terraform](terraform/README.md) manages the application stack and references an existing VPC, RDS and ElastiCache. The historical AWS demo used HTTP and a shared list. The local version adds Argon2id password hashing, server-side sessions and per-account database queries and Redis keys. Configure HTTPS, the corresponding CORS origin and edge rate limits before public deployment.
-
-## Mobile experience
-
-Search runs within the selected status. Changing the filter keeps the query, and clearing it restores the list. These Chrome screenshots use sample tasks with the production frontend build.
-
-| Search across tasks | Edit a completed task | Recover from no matches |
-| --- | --- | --- |
-| ![Two tasks matching API](docs/screenshots/search.png) | ![Inline edit inside the completed filter](docs/screenshots/edit.png) | ![Clear a query that has no matches](docs/screenshots/empty.png) |
+| [Server-side sessions](backend/src/auth.rs) | Passwords use Argon2id. The browser receives an HttpOnly cookie with SameSite=Lax and Secure on HTTPS. Logging out revokes the session. |
+| [Cache isolation](backend/src/handlers.rs) | Inspect `X-Cache` on authenticated `GET /api/todos` calls. After a write, the first personal read should return `MISS` and the next `HIT`. The TTL is 60 seconds. Team reads check membership and query PostgreSQL directly. |
+| [Health probes](backend/src/main.rs) | [`/live`](https://shuttlex.io.vn/live) checks the process. [`/health`](https://shuttlex.io.vn/health) returns 503 if PostgreSQL or Redis is unavailable. |
+| [Durable storage](infra/self-hosted/guest/data.yml) | PostgreSQL uses a named volume on the data VM. Restarting the app containers preserves sessions and tasks. Deleting the data VM destroys that volume. |
 
 ## Run locally
 
-Use Node.js 22, Docker with Linux containers and Docker Compose v2. From the repository root, run
+Use Node.js 22 and Docker Compose v2 with Linux containers. From the repository root run
 
 ```sh
 node scripts/init-env.mjs
 docker compose up -d --build --wait
-node scripts/smoke.mjs http://127.0.0.1:18080
 ```
 
-Open [Daylist](http://localhost:18080) or [check dependency health](http://localhost:18080/health). The setup script preserves an existing `.env`. Locally, Nginx proxies API requests to Rust and Redis 7 provides the cache. Stop with `docker compose down` to keep the PostgreSQL volume.
+Open [Daylist](http://localhost:18080) and [Mailpit](http://localhost:18025) for local verification and reset emails. The setup script generates credentials on first use and preserves an existing `.env`. Stop the stack with `docker compose down` to keep the PostgreSQL volume.
 
-### Observe the cache
+For the three-VM setup, follow the [VMware and Cloudflare guide](infra/self-hosted/README.md). Its local endpoint is [127.0.0.1:28080](http://127.0.0.1:28080). The two installations have separate databases.
 
-Select **Tạo tài khoản** to register. Open the browser's Network panel, create a task and click refresh in Daylist twice. Inspect the `X-Cache` response header on the authenticated list requests.
+### Run the tests
 
-Expect `MISS` followed by `HIT`. Edit a task and the next read should return `MISS`. If invalidation fails, a stale list can remain until the 60-second TTL expires. The process probe at `/live` stays separate from `/health`, which returns 503 if either dependency fails.
+Run against a disposable local stack. These tests create accounts and sample tasks.
 
-[API reference and troubleshooting](docs/local.vi.md) · [CI/CD setup](CI-CD.md) · [Terraform deployment](terraform/README.md) · [Reusable checks](.github/workflows/checks.yml)
+```sh
+node scripts/smoke.mjs
+node scripts/planner-test.mjs
+cd frontend
+npm ci
+npx playwright install chromium
+npm run e2e
+```
+
+The [smoke test](scripts/smoke.mjs) checks authentication, CRUD, account isolation and cache invalidation. The [planner test](scripts/planner-test.mjs) exercises role changes, recurrence and password resets. [Playwright](frontend/e2e) covers the mobile task flow and desktop Kanban interactions.
+
+## Delivery and operations
+
+[GitHub Actions](.github/workflows/ci.yml) runs [checks selected by changed paths](.github/workflows/checks.yml). Branch protection requires **Required CI** before merging to `main`.
+
+| Change | Checks |
+| --- | --- |
+| Every run | Gitleaks, release script tests and offline Telegram report tests |
+| Application | ESLint or Rust formatting and Clippy, Docker builds, Trivy, Compose integration tests and Playwright |
+| Terraform | Formatting, validation, module tests, TFLint and Checkov |
+
+[CI run #33](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/runs/50962299085) tested the account and workspace release. Its [Telegram report](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/runs/50963085499) used the [reporting workflow](.github/workflows/telegram.yml). CI notifications use a separate bot configuration from task reminders.
+
+The live VMware lab builds from local sources. The [manual GHCR deployment template](infra/self-hosted/deploy.workflow.yml) requires a private repository and a dedicated runner. It stays outside the active workflows.
+
+### AWS deployment
+
+The previous AWS demo is offline. [Terraform](terraform/README.md) references an existing VPC, RDS PostgreSQL instance and ElastiCache cluster. It provisions an ALB, private ECS Fargate services, VPC endpoints, ECR repositories and IAM roles. GitHub Actions uses OIDC, and ECS loads connection URLs from Secrets Manager at runtime.
+
+| [Historical CI run](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/runs/50752145360) | [Historical ECS deployment](https://github.com/linhhoai1603-stack/todos-list-cloud/actions/runs/50752581423) |
+| --- | --- |
+| ![GitHub Actions checks for the earlier AWS release](docs/screenshots/ci.png) | ![Completed deployment to ECS](docs/screenshots/cd.png) |
+
+An earlier rollout left the frontend on its previous revision. The [deployment script](scripts/release.sh) now verifies the requested task definition, deployment count and running task count before reporting success. Publishing to ECR requires an explicitly configured role. ECS deployments are manually triggered.
+
+[Local setup](docs/local.vi.md) · [CI/CD walkthrough](CI-CD.md) · [Operations](docs/operations.vi.md) · [Telegram reports](docs/telegram.vi.md) · [Infrastructure](infra/self-hosted/README.md)
