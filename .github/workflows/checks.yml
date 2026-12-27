@@ -134,6 +134,7 @@ jobs:
       - run: node scripts/smoke.mjs
       - run: node scripts/planner-test.mjs
       - run: node scripts/extended-test.mjs
+      - run: node scripts/studio-test.mjs
       - working-directory: frontend
         run: |
           npm ci

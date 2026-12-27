@@ -39,10 +39,12 @@ Cookie HttpOnly có thời hạn tối đa 7 ngày. API lưu mã băm của toke
 ## Khôi phục mật khẩu
 
 1. Dùng [localhost:18080](http://localhost:18080) và mở **Tài khoản**. Nhập email và chọn **Gửi thư xác minh**.
-2. Mở [Mailpit](http://localhost:18025), mở liên kết trong cùng trình duyệt đang đăng nhập và nhấn **Xác nhận**. Mailpit chỉ là hộp thư thử trên máy, không gửi ra Internet. Không công khai cổng 18025.
+2. Chọn **Mở hộp thư thử Mailpit** ngay trong ứng dụng hoặc truy cập [Mailpit](http://localhost:18025) với cổng mặc định. Chọn thư **Xác nhận email Daylist**, mở liên kết trong trình duyệt đang đăng nhập và nhấn **Xác nhận**. Tab Tài khoản sẽ tự cập nhật. Mailpit chỉ giữ thư trên máy này. Gmail và Outlook sẽ không nhận được thư thử. Giữ cổng Mailpit trên loopback.
 3. Đăng xuất, chọn **Quên mật khẩu?** và nhập email đã xác minh. Mở thư mới trong Mailpit và đặt mật khẩu mới. Link có hiệu lực 20 phút, chỉ dùng một lần và việc đặt lại thu hồi mọi phiên. Mỗi tài khoản được yêu cầu cùng loại thư tối đa một lần mỗi phút.
 
-Muốn gửi thư thật, thay SMTP_HOST, SMTP_FROM, SMTP_USERNAME, SMTP_PASSWORD của backend. Cấu hình bên ngoài dùng STARTTLS trên cổng 587. Tài khoản Google dùng cơ chế khôi phục của Google.
+Nếu chưa thấy thư, kiểm tra địa chỉ đã nhập và chạy `docker compose ps mailpit backend`. Nút mở Mailpit dùng cổng `MAIL_PORT`. Liên kết xác minh yêu cầu đúng tài khoản và đúng trình duyệt. Nếu lần gửi thất bại do máy chủ thư tạm ngừng, hãy thử lại sau khi máy chủ hoạt động. Lần gửi lỗi không làm mất hiệu lực liên kết cũ. Màn hình quên mật khẩu luôn trả lời chung để giữ kín địa chỉ nào đã đăng ký.
+
+Muốn gửi thư thật, cấu hình `SMTP_HOST`, `SMTP_FROM`, `SMTP_USERNAME`, `SMTP_PASSWORD` của backend trong `.env` riêng. Cấu hình bên ngoài dùng STARTTLS trên cổng 587. Đặt `CORS_ORIGIN` trùng địa chỉ mở Daylist. Chạy `docker compose up -d --no-deps --wait backend` rồi tải lại trang. Tài khoản Google dùng cơ chế khôi phục của Google.
 
 ## Tích hợp tùy chọn
 

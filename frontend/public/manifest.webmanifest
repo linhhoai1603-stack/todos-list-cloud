@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "Daylist",
+  "short_name": "Daylist",
+  "display": "standalone",
+  "start_url": "/",
+  "scope": "/",
+  "theme_color": "#116b56",
+  "background_color": "#f6f8f5",
+  "icons": [
+    {"src": "/daylist-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/daylist-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

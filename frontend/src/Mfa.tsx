@@ -1,3 +1,4 @@
+import { t as word } from './locale'
 import { useState } from 'react'
 import { request } from './api'
 
@@ -12,16 +13,20 @@ export function Mfa({ initial }: { initial: boolean }) {
   return (
     <details className="py-3">
       <summary className="cursor-pointer font-semibold">
-        Xác thực hai bước · {active ? 'Đang bật' : 'Đang tắt'}
+        {word('Xác thực hai bước ·', 'Two-factor authentication ·')}{' '}
+        {active ? word('Đang bật', 'Enabled') : word('Đang tắt', 'Disabled')}
       </summary>
       {recovery ? (
         <div className="flow mt-3">
           <p>
-            Lưu mã khôi phục ở nơi an toàn. Mã chỉ hiện lần này, dùng được một lần thay mã 6 số.
+            {word(
+              'Lưu mã khôi phục ở nơi an toàn. Mã chỉ hiện lần này, dùng được một lần thay mã 6 số.',
+              'Store this one-time recovery code safely. You can use it once instead of a six-digit code.',
+            )}
           </p>
           <code className="break-all select-all">{recovery}</code>
           <button className="secondary" onClick={() => show('')}>
-            Đã lưu mã
+            {word('Đã lưu mã', 'I saved the code')}
           </button>
         </div>
       ) : (
@@ -53,7 +58,7 @@ export function Mfa({ initial }: { initial: boolean }) {
           }}
         >
           <label>
-            Mật khẩu hiện tại
+            {word('Mật khẩu hiện tại', 'Current password')}
             <input
               type="password"
               autoComplete="current-password"
@@ -65,19 +70,24 @@ export function Mfa({ initial }: { initial: boolean }) {
           </label>
           {secret && (
             <>
-              <p>Nhập khóa này vào ứng dụng xác thực theo thời gian. Xác nhận trong 10 phút.</p>
+              <p>
+                {word(
+                  'Nhập khóa này vào ứng dụng xác thực theo thời gian. Xác nhận trong 10 phút.',
+                  'Enter this key in your authenticator app and confirm within 10 minutes.',
+                )}
+              </p>
               <code className="break-all select-all">{secret}</code>
             </>
           )}
           {(secret || active) && (
             <label>
-              Mã xác thực
+              {word('Mã xác thực', 'Verification code')}
               <input
                 className="field"
                 required
                 autoComplete="one-time-code"
                 maxLength={32}
-                placeholder="Dùng mã mới chưa sử dụng"
+                placeholder={word('Dùng mã mới chưa sử dụng', 'Use a fresh code')}
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
               />
@@ -85,7 +95,11 @@ export function Mfa({ initial }: { initial: boolean }) {
           )}
           {error && <p role="alert">{error}</p>}
           <button className="secondary" disabled={pending}>
-            {active ? 'Tắt xác thực hai bước' : secret ? 'Xác nhận bật' : 'Tạo khóa xác thực'}
+            {active
+              ? word('Tắt xác thực hai bước', 'Disable two-factor authentication')
+              : secret
+                ? word('Xác nhận bật', 'Confirm activation')
+                : word('Tạo khóa xác thực', 'Set up authenticator')}
           </button>
         </form>
       )}

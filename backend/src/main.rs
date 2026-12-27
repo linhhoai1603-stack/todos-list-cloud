@@ -1,11 +1,14 @@
 mod auth;
 mod cache;
 mod collaboration;
+mod garden;
 mod handlers;
 mod identity;
 mod models;
+mod push;
 mod reminders;
 mod security;
+mod studio;
 mod teams;
 mod telemetry;
 
@@ -76,9 +79,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     telemetry::start(state.clone()).await?;
     let worker = tokio::spawn(reminders::worker(state.clone()));
+    let push_worker = tokio::spawn(push::worker(state.clone()));
     let events = tokio::spawn(collaboration::listen(state.clone()));
     let cleanup = tokio::spawn(collaboration::cleanup(db.clone()));
     let app = Router::new()
+        .route("/api/studio", get(studio::overview).post(studio::change))
+        .route("/api/studio/rooms/{id}", get(studio::room))
+        .route("/api/studio/friends/{id}", get(studio::visit))
+        .route("/api/studio/focus", axum::routing::post(studio::timer))
+        .route("/api/studio/plan", axum::routing::post(studio::suggest))
+        .route("/api/offline", axum::routing::post(studio::offline))
+        .route("/api/push", axum::routing::post(push::subscribe))
+        .route("/api/garden", get(garden::read).patch(garden::customize))
         .route("/api/profile/mfa", axum::routing::post(security::change))
         .route("/api/events", get(collaboration::events))
         .route("/api/agenda", get(collaboration::agenda))
@@ -141,6 +153,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     events.abort();
     cleanup.abort();
     worker.abort();
+    push_worker.abort();
     db.close().await;
     Ok(())
 }

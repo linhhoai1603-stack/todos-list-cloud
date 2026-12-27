@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
+import { url } from './local'
 test('task details, Kanban, charts, activity, theme and workspace', async ({ page }) => {
-  await page.goto('http://localhost:18080')
+  await page.goto(url)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('Tạo tài khoản').click()
   await page.locator('#username').fill('board_' + randomUUID().slice(0, 16))
@@ -14,6 +15,7 @@ test('task details, Kanban, charts, activity, theme and workspace', async ({ pag
   await dialog.getByLabel('Ưu tiên').selectOption('urgent')
   await dialog.getByLabel('Danh mục').fill('Kỹ thuật')
   await dialog.getByLabel('Thẻ,').fill('API, DevOps')
+  await dialog.getByText('Lặp và nhắc việc',{exact:true}).click()
   await dialog.getByLabel('Lặp khi').selectOption('daily')
   await button('Lưu công việc').click()
   await expect(page.getByText('#DevOps')).toBeVisible()

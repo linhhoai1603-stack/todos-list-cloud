@@ -1,7 +1,7 @@
 // Run only on the local Compose test stack. No external requests.
 import assert from 'node:assert/strict'
 import { createHmac, randomUUID } from 'node:crypto'
-const base = 'http://localhost:18080/api'
+const base = 'http://localhost:' + Number(process.env.DAYLIST_TEST_PORT || 18080) + '/api'
 const creds = () => ({ username: 'qa_' + randomUUID().slice(0, 18), password: randomUUID() })
 function client() {
   let cookie = ''
@@ -60,6 +60,13 @@ await member(path + '/restore' + suffix, {}, 403)
 assert.equal((await owner('/trash' + suffix))[0].id, saved.id)
 await owner(path + '/restore' + suffix, {})
 assert.equal((await member(thread)).length, 1)
+// Restoring or reopening the same task cannot transfer the flower to a second actor.
+await owner(path + suffix, { status: 'todo' }, 200, 'PATCH')
+await owner(path + suffix, { completed: true }, 200, 'PATCH')
+assert.equal((await member('/garden')).total, 1)
+assert.equal((await owner('/garden')).total, 0)
+await member('/todos/' + next.id + suffix, { completed: true }, 200, 'PATCH')
+assert.equal((await member('/garden')).total, 2)
 await owner(members, { username: person.username, role: 'remove' })
 assert.deepEqual(await member('/notifications'), [])
 assert.deepEqual(await member('/agenda'), [])
@@ -71,6 +78,24 @@ assert.deepEqual(await owner('/todos'), [])
 await member('/todos/' + solo.id + '/restore', {}, 404)
 await owner('/todos/' + solo.id + '/restore', {})
 assert.equal((await owner('/todos'))[0].id, solo.id)
+const garden = '/garden'
+const outfit = { name: 'Bắp', pet: 'pup', item: 'scarf' }
+await client()(garden, undefined, 401)
+await owner(garden, outfit, 400, 'PATCH')
+await owner(garden, { ...outfit, total: 20 }, 400, 'PATCH')
+await Promise.all(
+  [true, true].map((completed) => owner('/todos/' + solo.id, { completed }, 200, 'PATCH')),
+)
+const awarded = await owner(garden, outfit, 200, 'PATCH')
+assert.equal(awarded.total, 1)
+assert.equal(awarded.recent.length, 1)
+assert.equal(awarded.item, 'scarf')
+assert.equal((await owner(garden)).name, outfit.name)
+await owner(garden, { ...outfit, name: '   ' }, 400, 'PATCH')
+assert.equal((await member(garden)).total, 2)
+assert.equal((await outsider(garden)).total, 0)
+assert.equal((await outsider(garden)).item, 'leaf')
+console.log('PASS: garden authorization, single award, team attribution, recurrence and wardrobe')
 console.log(
   'PASS comments, mentions, notifications, membership removal, agenda, recurring checklist and trash',
 )

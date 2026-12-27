@@ -23,6 +23,7 @@ pub enum ApiError {
     Forbidden,
     Taken,
     Busy,
+    MailCooldown,
     Internal,
     Integration,
     BadInput(&'static str),
@@ -49,6 +50,10 @@ impl IntoResponse for ApiError {
             Self::Busy => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "Quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
+            ),
+            Self::MailCooldown => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "Hãy kiểm tra thư vừa gửi hoặc gửi lại sau 1 phút kể từ lần gửi trước.",
             ),
             Self::Integration => (
                 StatusCode::BAD_GATEWAY,
@@ -259,6 +264,17 @@ async fn save(
         retry_after=NULL,description=$12,checklist=$13 WHERE id=$1 RETURNING *")
         .bind(old.id).bind(name).bind(&status).bind(priority).bind(due).bind(category.trim()).bind(tags)
         .bind(recurrence).bind(assignee).bind(reminder).bind(spawn).bind(description).bind(sqlx::types::Json(checklist)).fetch_one(&mut **tx).await?;
+    if saved.completed && !old.completed {
+        // One flower per task, even across reopens, restores and different team members.
+        sqlx::query(
+            "INSERT INTO garden_blooms(task, recipient) VALUES ($1, $2)
+             ON CONFLICT (task) DO NOTHING",
+        )
+        .bind(saved.id)
+        .bind(actor)
+        .execute(&mut **tx)
+        .await?;
+    }
     if let Some(recipient) = assignee.filter(|id| Some(*id) != old.assignee) {
         sqlx::query("INSERT INTO notifications(recipient,task,actor,reason) VALUES ($1,$2,$3,'giao việc cho bạn')")
         .bind(recipient).bind(old.id).bind(actor).execute(&mut **tx).await?;

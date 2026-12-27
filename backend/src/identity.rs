@@ -39,13 +39,55 @@ pub fn client() -> Result<reqwest::Client, Error> {
         .map_err(|_| Error::Integration)
 }
 fn origin() -> String {
-    env::var("CORS_ORIGIN").expect("configured origin")
+    env::var("CORS_ORIGIN")
+        .expect("configured origin")
+        .trim_end_matches('/')
+        .to_owned()
+}
+
+// Keep the local verification link on the same cookie host. Never derive
+// an external link from the request Host or from an arbitrary Origin.
+fn verification_origin(configured: &str, headers: &HeaderMap) -> String {
+    if let Some(port) = configured
+        .strip_prefix("http://localhost:")
+        .or_else(|| configured.strip_prefix("http://127.0.0.1:"))
+        .and_then(|s| s.parse::<u16>().ok())
+    {
+        for host in ["localhost", "127.0.0.1"] {
+            let candidate = format!("http://{host}:{port}");
+            if headers
+                .get("origin")
+                .is_some_and(|v| v == candidate.as_str())
+            {
+                return candidate;
+            }
+        }
+    }
+    configured.to_owned()
+}
+
+fn mail_ready() -> bool {
+    let Some(host) = config("SMTP_HOST") else {
+        return false;
+    };
+    let sender = config("SMTP_FROM").unwrap_or_else(|| "noreply@daylist.local".into());
+    sender.parse::<lettre::message::Mailbox>().is_ok()
+        && (host == "mailpit"
+            || (config("SMTP_USERNAME").is_some() && config("SMTP_PASSWORD").is_some()))
 }
 pub async fn options() -> Json<Value> {
-    Json(
-        json!({"google":config("GOOGLE_CLIENT_ID").is_some()&&config("GOOGLE_CLIENT_SECRET").is_some(),
-    "turnstile":config("TURNSTILE_SITE_KEY"),"mfa":crate::security::configured(),"mail":config("SMTP_HOST").is_some(),"telegram":config("DAYLIST_BOT_TOKEN").is_some()}),
-    )
+    let mailpit = config("SMTP_HOST").as_deref() == Some("mailpit");
+    Json(json!({
+        "calendar": config("CALENDAR_CLIENT_ID"),
+        "ai": crate::studio::ai_ready(),
+        "push": crate::push::public_key(),
+        "google": config("GOOGLE_CLIENT_ID").is_some() && config("GOOGLE_CLIENT_SECRET").is_some(),
+        "turnstile": config("TURNSTILE_SITE_KEY"),
+        "mfa": crate::security::configured(),
+        "mail": mail_ready(),
+        "mailpit_port": mailpit.then(|| config("MAIL_PORT").and_then(|p| p.parse::<u16>().ok()).unwrap_or(18025)),
+        "telegram": config("DAYLIST_BOT_TOKEN").is_some()
+    }))
 }
 pub async fn profile(user: Account, State(state): State<AppState>) -> Result<Json<Value>, Error> {
     Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('mfa',totp_secret IS NOT NULL,'email',email,'telegram',telegram_id IS NOT NULL,'google',google_sub IS NOT NULL) FROM accounts WHERE id=$1")
@@ -99,25 +141,43 @@ async fn send_link(
     id: Uuid,
     address: String,
     purpose: &str,
+    base: String,
 ) -> Result<(), Error> {
+    if !mail_ready() {
+        return Err(Error::Integration);
+    }
     let raw = token();
+    // Limit concurrent deliveries so delayed SMTP cannot occupy the whole pool.
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    let _slot = tokio::time::timeout(Duration::from_secs(2), SLOTS.acquire())
+        .await
+        .map_err(|_| Error::Busy)?
+        .map_err(|_| Error::Internal)?;
+    // On failed delivery keep the previous link and allow a retry immediately.
+    let mut tx = state.db.begin().await?;
     let count=sqlx::query("INSERT INTO mail_tokens(account_id,purpose,address,token_hash) VALUES($1,$2,$3,$4)
       ON CONFLICT(account_id,purpose) DO UPDATE SET token_hash=excluded.token_hash,address=excluded.address,expires=excluded.expires
       WHERE mail_tokens.expires < NOW()+interval '19 minutes'")
-      .bind(id).bind(purpose).bind(&address).bind(Sha256::digest(raw.as_bytes()).to_vec()).execute(&state.db).await?.rows_affected();
+      .bind(id).bind(purpose).bind(&address).bind(Sha256::digest(raw.as_bytes()).to_vec()).execute(&mut *tx).await?.rows_affected();
     if count == 0 {
-        return Err(Error::Busy);
+        return Err(Error::MailCooldown);
     }
     let subject = if purpose == "verify" {
         "Xác nhận email Daylist"
     } else {
         "Đặt lại mật khẩu Daylist"
     };
-    deliver(&address,subject,format!("{subject}\n\n{}/#{purpose}={raw}\n\nLiên kết có hiệu lực 20 phút và chỉ dùng một lần. Nếu bạn không yêu cầu, hãy bỏ qua email này.",origin())).await
+    let body = format!("{subject}\n\n{base}/#{purpose}={raw}\n\nLiên kết có hiệu lực 20 phút và chỉ dùng một lần. Nếu bạn không yêu cầu, hãy bỏ qua email này.");
+    tokio::time::timeout(Duration::from_secs(10), deliver(&address, subject, body))
+        .await
+        .map_err(|_| Error::Integration)??;
+    tx.commit().await?;
+    Ok(())
 }
 pub async fn verify_request(
     user: Account,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(data): Json<Mail>,
 ) -> Result<StatusCode, Error> {
     let addr = email(&data.email)?;
@@ -128,7 +188,14 @@ pub async fn verify_request(
     if !local {
         return Err(Error::Forbidden);
     }
-    send_link(&state, user.id, addr, "verify").await?;
+    send_link(
+        &state,
+        user.id,
+        addr,
+        "verify",
+        verification_origin(&origin(), &headers),
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 pub async fn forgot(
@@ -136,7 +203,7 @@ pub async fn forgot(
     Json(data): Json<Mail>,
 ) -> Result<StatusCode, Error> {
     let address = email(&data.email)?;
-    if config("SMTP_HOST").is_none() {
+    if !mail_ready() {
         return Err(Error::Integration);
     }
     if let Some(id) =
@@ -146,8 +213,9 @@ pub async fn forgot(
             .await?
     {
         tokio::spawn(async move {
-            if let Err(Error::Integration) = send_link(&state, id, address, "reset").await {
-                tracing::warn!("Password recovery delivery failed");
+            match send_link(&state, id, address, "reset", origin()).await {
+                Ok(()) | Err(Error::MailCooldown) => (),
+                Err(_) => tracing::warn!("Password recovery delivery failed"),
             }
         });
     }
@@ -324,4 +392,23 @@ pub async fn google_callback(
             .unwrap(),
     );
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verification_links_stay_on_the_configured_origin_or_its_local_alias() {
+        let local = "http://localhost:18080";
+        let alias = "http://127.0.0.1:18080";
+        let public = "https://daylist.example";
+        let mut headers = HeaderMap::new();
+        assert_eq!(verification_origin(local, &headers), local);
+        headers.insert("origin", alias.parse().unwrap());
+        assert_eq!(verification_origin(local, &headers), alias);
+        assert_eq!(verification_origin(public, &headers), public);
+        headers.insert("origin", "http://127.0.0.1:9000".parse().unwrap());
+        assert_eq!(verification_origin(local, &headers), local);
+    }
 }

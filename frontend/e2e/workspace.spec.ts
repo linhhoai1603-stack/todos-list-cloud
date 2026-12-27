@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
+import { url } from './local'
 test('checklist, Markdown, live comments, calendar and trash', async ({ page, context }) => {
-  const url = 'http://localhost:18080'
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await page.goto(url)
   await button('Tạo tài khoản').click()
@@ -54,7 +54,7 @@ test('checklist, Markdown, live comments, calendar and trash', async ({ page, co
   await expect(page.getByText('Duyệt bản mới', { exact: true })).toBeVisible()
 })
 test('a teammate receives a mention and loses access when removed', async ({ browser }) => {
-  const baseURL = 'http://localhost:18080'
+  const baseURL = url
   const a = await browser.newContext({ baseURL })
   const b = await browser.newContext({ baseURL })
   try {
@@ -100,4 +100,44 @@ test('a teammate receives a mention and loses access when removed', async ({ bro
     await a.close()
     await b.close()
   }
+})
+
+test('first completion grows the garden, unlocks an outfit and exports a PNG', async ({ page }) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(url)
+  await button('Tạo tài khoản').click()
+  await page.locator('#username').fill('pet_' + randomUUID().slice(0, 14))
+  await page.locator('#password').fill(randomUUID())
+  await button('Đăng ký').click()
+  await expect(button('Mở khu vườn')).toBeEnabled()
+  await page.getByLabel('Việc mới').fill('Chăm cây')
+  await button('Thêm').click()
+  const task = page.getByRole('checkbox', { name: 'Chăm cây' })
+  await task.click()
+  await expect(page.locator('.bloom-toast')).toContainText('+1 hoa')
+  await expect(task).toBeChecked()
+  await task.click()
+  await expect(task).not.toBeChecked()
+  await task.click()
+  await expect(task).toBeChecked()
+  await button('Mở khu vườn').click()
+  await expect(page.getByText('1 hoa', { exact: true })).toBeVisible()
+  await button('Vuốt ve thú cưng').click()
+  await expect(page.getByText('Thích quá!')).toBeVisible()
+  await page.getByRole('button', { name: /Tủ đồ/ }).click()
+  await expect(page.getByRole('button', { name: /Cúc trắng/ })).toBeDisabled()
+  await button('Thỏ').click()
+  await page.getByLabel('Tên thú cưng').fill('Mây')
+  await page.getByRole('button', { name: /Khăn len/ }).click()
+  await button('Lưu thay đổi').click()
+  await expect(page.getByRole('heading', { name: 'Mây' })).toBeVisible()
+  await page.reload()
+  await expect(button('Mở khu vườn')).toContainText('Vườn của Mây')
+  await button('Mở khu vườn').click()
+  const download = page.waitForEvent('download')
+  await button('Tải bưu thiếp').click()
+  const card = await download
+  expect(card.suggestedFilename()).toBe('daylist-garden.png')
+  expect(await card.failure()).toBeNull()
 })

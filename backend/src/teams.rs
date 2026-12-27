@@ -145,6 +145,15 @@ pub async fn change(
                 .bind(who)
                 .execute(&mut *tx)
                 .await?;
+            // A member leaving a room keeps their timer, now private.
+            sqlx::query(
+                "UPDATE focus_sessions SET room=NULL WHERE room=$1 AND owner=$2
+                 AND finished_at IS NULL AND (ends_at IS NULL OR ends_at>now())",
+            )
+            .bind(id)
+            .bind(who)
+            .execute(&mut *tx)
+            .await?;
         }
         "member" | "manager" => {
             sqlx::query("INSERT INTO members VALUES($1,$2,$3) ON CONFLICT(workspace,account) DO UPDATE SET role=EXCLUDED.role")
