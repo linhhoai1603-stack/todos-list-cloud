@@ -1,15 +1,25 @@
+import { t as word } from './locale'
 import { Markdown } from './Markdown'
-import { useState, useEffect, useRef, type ReactNode } from 'react'
+import { useState, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import type { Changes, Person, Todo } from './api'
 
-export const priorities = { low: 'Thấp', medium: 'Vừa', high: 'Cao', urgent: 'Khẩn cấp' }
-export const stages = { todo: 'Cần làm', doing: 'Đang làm', done: 'Đã xong' }
+export const priorities = {
+  low: word('Thấp', 'Low'),
+  medium: word('Vừa', 'Medium'),
+  high: word('Cao', 'High'),
+  urgent: word('Khẩn cấp', 'Urgent'),
+}
+export const stages = {
+  todo: word('Cần làm', 'To do'),
+  doing: word('Đang làm', 'In progress'),
+  done: word('Đã xong', 'Done'),
+}
 export const repeats = {
-  none: 'Không lặp',
-  daily: 'Hàng ngày',
-  weekly: 'Hàng tuần',
-  monthly: 'Hàng tháng',
+  none: word('Không lặp', 'No repeat'),
+  daily: word('Hàng ngày', 'Daily'),
+  weekly: word('Hàng tuần', 'Weekly'),
+  monthly: word('Hàng tháng', 'Monthly'),
 }
 export function Modal({
   name,
@@ -21,14 +31,22 @@ export function Modal({
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    ref.current?.showModal()
+  useLayoutEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    dialog.querySelector<HTMLInputElement>('input[autofocus], input[name=title]')?.focus()
+    return () => dialog.close()
   }, [])
   return (
     <dialog ref={ref} onCancel={close} aria-label={name}>
       <header className="mb-5 flex items-center justify-between gap-2">
         <h2 className="text-xl font-bold">{name}</h2>
-        <button type="button" className="icon-btn" aria-label="Đóng" onClick={close}>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={word('Đóng', 'Close')}
+          onClick={close}
+        >
           <X size={20} />
         </button>
       </header>
@@ -63,7 +81,10 @@ export function TaskEditor({
   const [preview, setPreview] = useState(false)
   const [steps, setSteps] = useState(item?.checklist || [])
   return (
-    <Modal name={item ? 'Sửa công việc' : 'Thêm công việc'} close={close}>
+    <Modal
+      name={item ? word('Sửa công việc', 'Edit task') : word('Thêm công việc', 'Add task')}
+      close={close}
+    >
       <form
         onSubmit={async (e) => {
           e.preventDefault()
@@ -101,7 +122,7 @@ export function TaskEditor({
       >
         <fieldset className="edit-grid" disabled={busy}>
           <label className="wide">
-            Tên công việc
+            {word('Tên công việc', 'Task title')}
             <input
               className="field"
               autoFocus
@@ -112,7 +133,7 @@ export function TaskEditor({
             />
           </label>
           <label>
-            Trạng thái
+            {word('Trạng thái', 'Status')}
             <select className="field" name="status" defaultValue={item?.status}>
               {Object.entries(stages).map(([key, value]) => (
                 <option key={key} value={key}>
@@ -122,7 +143,7 @@ export function TaskEditor({
             </select>
           </label>
           <label>
-            Ưu tiên
+            {word('Ưu tiên', 'Priority')}
             <select className="field" name="priority" defaultValue={item?.priority || 'medium'}>
               {Object.entries(priorities).map(([key, value]) => (
                 <option key={key} value={key}>
@@ -132,7 +153,7 @@ export function TaskEditor({
             </select>
           </label>
           <label className="wide">
-            Hạn hoàn thành
+            {word('Hạn hoàn thành', 'Due date')}
             <input
               className="field"
               type="datetime-local"
@@ -140,39 +161,59 @@ export function TaskEditor({
               onChange={(e) => setDue(e.target.value)}
             />
           </label>
-          <label>
-            Lặp khi hoàn thành
-            <select disabled={!due} className="field" name="repeat" defaultValue={item?.recurrence}>
-              {Object.entries(repeats).map(([key, value]) => (
-                <option key={key} value={key}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Nhắc qua Telegram
-            <select
-              disabled={!due}
-              className="field"
-              name="reminder"
-              defaultValue={item?.remind_minutes ?? ''}
-            >
-              <option value="">Không nhắc</option>
-              <option value="0">Đúng hạn</option>
-              <option value="15">Trước 15 phút</option>
-              <option value="60">Trước 1 giờ</option>
-              <option value="1440">Trước 1 ngày</option>
-            </select>
-          </label>
-          <small className="wide text-muted">
-            Chọn hạn để bật lặp và nhắc việc. Người nhận cần kết nối Telegram trong Tài khoản.
-          </small>
+          <details
+            className="wide repeat-options"
+            open={
+              !!item?.remind_minutes ||
+              item?.remind_minutes === 0 ||
+              (!!item && item.recurrence !== 'none')
+            }
+          >
+            <summary>{word('Lặp và nhắc việc', 'Repeat and reminders')}</summary>
+            <div className="edit-grid">
+              <label>
+                {word('Lặp khi hoàn thành', 'Repeat on completion')}
+                <select
+                  disabled={!due}
+                  className="field"
+                  name="repeat"
+                  defaultValue={item?.recurrence}
+                >
+                  {Object.entries(repeats).map(([key, value]) => (
+                    <option key={key} value={key}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {word('Nhắc qua Telegram / Web Push', 'Telegram / Web Push reminder')}
+                <select
+                  disabled={!due}
+                  className="field"
+                  name="reminder"
+                  defaultValue={item?.remind_minutes ?? ''}
+                >
+                  <option value="">{word('Không nhắc', 'No reminder')}</option>
+                  <option value="0">{word('Đúng hạn', 'At the deadline')}</option>
+                  <option value="15">{word('Trước 15 phút', '15 minutes before')}</option>
+                  <option value="60">{word('Trước 1 giờ', '1 hour before')}</option>
+                  <option value="1440">{word('Trước 1 ngày', '1 day before')}</option>
+                </select>
+              </label>
+              <small className="wide text-muted">
+                {word(
+                  'Chọn hạn để bật lặp và nhắc việc. Kết nối Telegram trong Tài khoản hoặc Web Push trong Tiện ích.',
+                  'Set a due date for repeats and reminders. Connect Telegram under Account or Web Push under Tools.',
+                )}
+              </small>
+            </div>
+          </details>
           {people.length > 0 && (
             <label className="wide">
-              Giao cho
+              {word('Giao cho', 'Assign to')}
               <select className="field" name="assignee" defaultValue={item?.assignee ?? ''}>
-                <option value="">Chưa giao</option>
+                <option value="">{word('Chưa giao', 'Unassigned')}</option>
                 {people.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.username}
@@ -182,17 +223,17 @@ export function TaskEditor({
             </label>
           )}
           <label>
-            Danh mục
+            {word('Danh mục', 'Category')}
             <input
               name="category"
               maxLength={48}
               className="field"
-              placeholder="Học tập"
+              placeholder={word('Học tập', 'Study')}
               defaultValue={item?.category}
             />
           </label>
           <label>
-            Thẻ, cách nhau bởi dấu phẩy
+            {word('Thẻ, cách nhau bởi dấu phẩy', 'Tags, separated by commas')}
             <input
               name="tags"
               className="field"
@@ -202,20 +243,20 @@ export function TaskEditor({
           </label>
           <div className="wide flow">
             <div className="flex items-center justify-between">
-              <label htmlFor="description">Mô tả Markdown</label>
+              <label htmlFor="description">{word('Mô tả Markdown', 'Markdown description')}</label>
               <button type="button" className="text-pine" onClick={() => setPreview(!preview)}>
-                {preview ? 'Soạn thảo' : 'Xem trước'}
+                {preview ? word('Soạn thảo', 'Write') : word('Xem trước', 'Preview')}
               </button>
             </div>
             {preview ? (
-              <Markdown text={description || 'Chưa có mô tả.'} />
+              <Markdown text={description || word('Chưa có mô tả.', 'No description.')} />
             ) : (
               <textarea
                 id="description"
                 rows={3}
                 className="field"
                 maxLength={12000}
-                placeholder="**Ghi chú**, danh sách, liên kết…"
+                placeholder={word('**Ghi chú**, danh sách, liên kết…', '**Notes**, lists, links…')}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />
@@ -225,7 +266,7 @@ export function TaskEditor({
                 <input
                   type="checkbox"
                   checked={step.done}
-                  aria-label={'Xong việc con ' + (i + 1)}
+                  aria-label={word('Xong việc con', 'Complete step') + ' ' + (i + 1)}
                   onChange={() =>
                     setSteps(steps.map((s, j) => (i === j ? { ...s, done: !s.done } : s)))
                   }
@@ -235,14 +276,14 @@ export function TaskEditor({
                   maxLength={255}
                   className="field"
                   value={step.title}
-                  aria-label={'Việc con ' + (i + 1)}
+                  aria-label={word('Việc con', 'Step') + ' ' + (i + 1)}
                   onChange={(e) =>
                     setSteps(steps.map((s, j) => (i === j ? { ...s, title: e.target.value } : s)))
                   }
                 />
                 <button
                   type="button"
-                  aria-label={'Bỏ việc con ' + (i + 1)}
+                  aria-label={word('Bỏ việc con', 'Remove step') + ' ' + (i + 1)}
                   onClick={() => setSteps(steps.filter((_, j) => j !== i))}
                 >
                   <X />
@@ -255,7 +296,7 @@ export function TaskEditor({
               disabled={steps.length >= 60}
               onClick={() => setSteps([...steps, { title: '', done: false }])}
             >
-              + Thêm việc con
+              {word('+ Thêm việc con', '+ Add step')}
             </button>
           </div>
           {error && (
@@ -263,8 +304,8 @@ export function TaskEditor({
               {error}
             </p>
           )}
-          <button type="submit" className="primary wide">
-            Lưu công việc
+          <button type="submit" className="primary wide save-task">
+            {word('Lưu công việc', 'Save task')}
           </button>
         </fieldset>
       </form>

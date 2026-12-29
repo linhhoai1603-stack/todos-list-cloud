@@ -1,9 +1,11 @@
+import { t as word, english as englishLang } from './locale'
 import { useEffect, useState } from 'react'
 import { Bell, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
 import { endpoint, request, tasks, type Todo, type Person } from './api'
 import { dateLabel } from './Panels'
 import { Modal, priorities } from './TaskEditor'
 import { Markdown } from './Markdown'
+import { serverText } from './locale'
 
 type Open = (workspace: string | null, task: string) => void
 type Alert = {
@@ -99,15 +101,15 @@ export function Inbox({ version, open }: { version: number; open: Open }) {
     <>
       <button
         className="icon-btn relative"
-        aria-label="Thông báo"
-        title="Thông báo"
+        aria-label={word('Thông báo', 'Notifications')}
+        title={word('Thông báo', 'Notifications')}
         onClick={() => setShow(true)}
       >
         <Bell />
         {count > 0 && <small className="alert-count">{count}</small>}
       </button>
       {show && (
-        <Modal name="Thông báo" close={() => setShow(false)}>
+        <Modal name={word('Thông báo', 'Notifications')} close={() => setShow(false)}>
           {error && <p role="alert">{error}</p>}
           {count > 0 && (
             <button
@@ -118,10 +120,10 @@ export function Inbox({ version, open }: { version: number; open: Open }) {
                   .catch((e) => fail(e.message))
               }
             >
-              Đánh dấu đã đọc
+              {word('Đánh dấu đã đọc', 'Mark as read')}
             </button>
           )}
-          {!rows.length && <p>Chưa có thông báo.</p>}
+          {!rows.length && <p>{word('Chưa có thông báo.', 'No notifications.')}</p>}
           {rows.map((r) => (
             <button
               className={'feed-row ' + (!r.seen ? 'unread' : '')}
@@ -132,7 +134,7 @@ export function Inbox({ version, open }: { version: number; open: Open }) {
               }}
             >
               <small>
-                @{r.actor} {r.reason} · {dateLabel(r.at)}
+                @{r.actor} {serverText(r.reason)} · {dateLabel(r.at)}
               </small>
               <strong>{r.title}</strong>
             </button>
@@ -157,10 +159,42 @@ export function MyDay({ version, open }: { version: number; open: Open }) {
   const limits = [-Infinity, now, +midnight, +horizon]
   return (
     <section className="panel p-5">
-      <h2>Ngày của tôi</h2>
-      <p className="text-sm text-muted">Việc cá nhân và việc được giao ở tất cả các nhóm.</p>
+      <h2>{word('Ngày của tôi', 'My Day')}</h2>
+      <p className="text-sm text-muted">
+        {word(
+          'Việc cá nhân và việc được giao ở tất cả các nhóm.',
+          'Personal tasks and assignments across all teams.',
+        )}
+      </p>
       {error && <p role="alert">{error}</p>}
-      {['Quá hạn', 'Còn lại hôm nay', '7 ngày tới'].map((label, i) => {
+      <div className="my-4 rounded-xl bg-mint p-4">
+        <h3 className="font-bold">
+          {word('Bản tin sáng · 3 việc ưu tiên', 'Morning briefing · Top 3')}
+        </h3>
+        {rows
+          .filter((r) => Date.parse(r.due_at) < +midnight)
+          .sort(
+            (a, b) =>
+              Number(b.priority === 'urgent') - Number(a.priority === 'urgent') ||
+              Number(b.priority === 'high') - Number(a.priority === 'high') ||
+              Date.parse(a.due_at) - Date.parse(b.due_at),
+          )
+          .slice(0, 3)
+          .map((r) => (
+            <button className="feed-row" key={r.id} onClick={() => open(r.workspace, r.id)}>
+              {r.title}
+              <small>{dateLabel(r.due_at)}</small>
+            </button>
+          ))}
+        {!rows.some((r) => Date.parse(r.due_at) < +midnight) && (
+          <p>{word('Hôm nay không có hạn cần xử lý.', 'Nothing due today.')}</p>
+        )}
+      </div>
+      {[
+        word('Quá hạn', 'Overdue'),
+        word('Còn lại hôm nay', 'Later today'),
+        word('7 ngày tới', 'Next 7 days'),
+      ].map((label, i) => {
         const tasks = rows.filter(
           (r) => Date.parse(r.due_at) >= limits[i] && Date.parse(r.due_at) < limits[i + 1],
         )
@@ -173,7 +207,8 @@ export function MyDay({ version, open }: { version: number; open: Open }) {
               <button className="feed-row" key={r.id} onClick={() => open(r.workspace, r.id)}>
                 <strong>{r.title}</strong>
                 <small>
-                  {r.name || 'Cá nhân'} · {dateLabel(r.due_at)} · {priorities[r.priority]}
+                  {r.name || word('Cá nhân', 'Personal')} · {dateLabel(r.due_at)} ·{' '}
+                  {priorities[r.priority]}
                 </small>
               </button>
             ))}
@@ -197,15 +232,22 @@ export function Trash({
   const { rows, error, fail } = useRows(tasks(id).trash, version + revision, id)
   return (
     <section className="panel p-5">
-      <h2>Thùng rác</h2>
-      <p className="text-sm text-muted">Có thể khôi phục trong 30 ngày kể từ khi xóa.</p>
+      <h2>{word('Thùng rác', 'Trash')}</h2>
+      <p className="text-sm text-muted">
+        {word(
+          'Có thể khôi phục trong 30 ngày kể từ khi xóa.',
+          'Restore tasks for up to 30 days after deletion.',
+        )}
+      </p>
       {error && <p role="alert">{error}</p>}
-      {!rows.length && <p className="mt-5">Thùng rác trống.</p>}
+      {!rows.length && <p className="mt-5">{word('Thùng rác trống.', 'Trash is empty.')}</p>}
       {rows.map((r) => (
         <div className="event" key={r.id}>
           <div>
             <strong>{r.title}</strong>
-            <p>Hết hạn {dateLabel(r.expires)}</p>
+            <p>
+              {word('Hết hạn', 'Expires')} {dateLabel(r.expires)}
+            </p>
           </div>
           <button
             className="secondary"
@@ -220,7 +262,7 @@ export function Trash({
             }
           >
             <RotateCcw />
-            Khôi phục
+            {word('Khôi phục', 'Restore')}
           </button>
         </div>
       ))}
@@ -265,7 +307,7 @@ export function Thread({
     }
   }
   return (
-    <Modal name="Chi tiết và bình luận" close={close}>
+    <Modal name={word('Chi tiết và bình luận', 'Details and comments')} close={close}>
       <h3 className="break-words font-semibold">{task.title}</h3>
       {task.description && <Markdown text={task.description} />}
       {task.checklist.map((s, i) => (
@@ -286,7 +328,9 @@ export function Thread({
           <span className={s.done ? 'line-through' : ''}>{s.title}</span>
         </label>
       ))}
-      <h3 className="mt-5 font-semibold">Bình luận · {rows.length}</h3>
+      <h3 className="mt-5 font-semibold">
+        {word('Bình luận ·', 'Comments ·')} {rows.length}
+      </h3>
       {rows.map((row) => (
         <article className="feed-row" key={row.id}>
           <small>
@@ -308,11 +352,11 @@ export function Thread({
       >
         <textarea
           className="field"
-          aria-label="Bình luận mới"
+          aria-label={word('Bình luận mới', 'New comment')}
           rows={2}
           maxLength={2000}
           required
-          placeholder="Viết bình luận…"
+          placeholder={word('Viết bình luận…', 'Write a comment…')}
           value={draft}
           onChange={(e) => edit(e.target.value)}
         />
@@ -331,14 +375,16 @@ export function Thread({
           ))}
         </div>
         <button className="primary" disabled={busy || !draft.trim()}>
-          Gửi bình luận
+          {word('Gửi bình luận', 'Send comment')}
         </button>
       </form>
     </Modal>
   )
 }
 
+import { TimeBlocks } from './TimeBlocks'
 export function Calendar({
+  personal,
   items,
   manage,
   open,
@@ -347,6 +393,7 @@ export function Calendar({
   items: Todo[]
   manage: boolean
   open: (id: string) => void
+  personal: boolean
   reschedule: (t: Todo, due: string) => void
 }) {
   const [date, select] = useState(new Date())
@@ -365,21 +412,37 @@ export function Calendar({
   return (
     <section className="panel p-4">
       <div className="mb-3 flex items-center gap-2">
-        <button className="icon-btn" aria-label="Tháng trước" onClick={() => change(-1)}>
+        <button
+          className="icon-btn"
+          aria-label={word('Tháng trước', 'Previous month')}
+          onClick={() => change(-1)}
+        >
           <ChevronLeft />
         </button>
         <strong>
-          Tháng {date.getMonth() + 1} · {date.getFullYear()}
+          {word('Tháng', 'Month')} {date.getMonth() + 1} · {date.getFullYear()}
         </strong>
-        <button className="icon-btn" aria-label="Tháng sau" onClick={() => change(1)}>
+        <button
+          className="icon-btn"
+          aria-label={word('Tháng sau', 'Next month')}
+          onClick={() => change(1)}
+        >
           <ChevronRight />
         </button>
         <button className="secondary ml-auto" onClick={() => select(new Date())}>
-          Hôm nay
+          {word('Hôm nay', 'Today')}
         </button>
       </div>
       <div className="month">
-        {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => (
+        {[
+          word('T2', 'Mon'),
+          word('T3', 'Tue'),
+          word('T4', 'Wed'),
+          word('T5', 'Thu'),
+          word('T6', 'Fri'),
+          word('T7', 'Sat'),
+          word('CN', 'Sun'),
+        ].map((d) => (
           <small key={d}>{d}</small>
         ))}
         {Array.from({ length: 42 }, (_, i) => {
@@ -388,7 +451,7 @@ export function Calendar({
           return (
             <button
               key={i}
-              aria-label={d.toLocaleDateString('vi-VN')}
+              aria-label={d.toLocaleDateString(englishLang ? 'en-US' : 'vi-VN')}
               className={d.getMonth() !== date.getMonth() ? 'dim' : ''}
               aria-pressed={d.toDateString() === date.toDateString()}
               onClick={() => select(d)}
@@ -420,13 +483,18 @@ export function Calendar({
         })}
       </div>
       <h3 className="mt-4 font-semibold">
-        {date.toLocaleDateString('vi-VN')} · {selected.length} việc
+        {date.toLocaleDateString(englishLang ? 'en-US' : 'vi-VN')} · {selected.length}{' '}
+        {word('việc', 'tasks')}
       </h3>
       {manage && (
         <p className="text-sm text-muted">
-          Kéo tên việc sang ngày khác để đổi hạn. Giờ được giữ theo thiết bị.
+          {word(
+            'Kéo tên việc sang ngày khác để đổi hạn. Giờ được giữ theo thiết bị.',
+            'Drag a task to a new date to reschedule it. Local time is preserved.',
+          )}
         </p>
       )}
+      {personal && <TimeBlocks date={date} items={items} />}
       {selected.map((t) => (
         <button key={t.id} className="feed-row" onClick={() => open(t.id)}>
           <strong>{t.title}</strong>

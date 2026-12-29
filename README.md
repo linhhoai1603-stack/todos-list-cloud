@@ -11,6 +11,9 @@ The demo is hosted on **three Ubuntu VMs** behind a Cloudflare Tunnel. It is off
 
 ## Planning, collaboration and operations
 
+- **Grow a personal garden.** Completing a task for the first time blooms a flower. Choose a cat, rabbit or dog, unlock accessories, review seven days of progress and download a postcard without task details. [How the garden works](docs/phases.vi.md#khu-vườn-và-thú-cưng).
+- **Build a routine.** Decorate your pet's home, grow a tree with each focus session, track habits and share a weekly or monthly recap. Friends can visit each other's gardens. Teams can focus together in a private room.
+- **Capture ideas on the go.** Preview a deadline in Vietnamese or English, break a goal into steps, download a calendar event and queue new tasks offline. Remote AI, Google Calendar and Web Push are disabled by default. [Phases 6–12 in Vietnamese](docs/studio.vi.md).
 - **Plan the week.** Add Markdown notes and subtasks, drag deadlines on the monthly calendar, and review assigned work across teams in My Day. Deleted tasks can be restored for 30 days.
 - **Work together.** Discuss a task, mention a teammate and receive notifications over an authenticated WebSocket. PostgreSQL signals committed changes. Clients reload data through the API with current membership checks.
 - **Operate the stack.** Optional Compose overlays provide Grafana, Prometheus, Loki, Alloy, Alertmanager and encrypted PostgreSQL backups. TOTP enrollment uses an application encryption key. Turnstile, VMware delivery and Telegram alerts require separate configuration.

@@ -1,12 +1,12 @@
 # Daylist · Tính năng và vận hành Phase 1–5
 
-[README](../README.md) · [Ứng dụng local](local.vi.md) · [VMware](../infra/self-hosted/README.md)
+[README](../README.md) · [Ứng dụng local](local.vi.md) · [Phase 6–12](studio.vi.md) · [VMware](../infra/self-hosted/README.md)
 
 Mã trên GitHub và phiên bản trong VM có thể khác nhau. Merge vào nhánh chính của repo public không bật VM, không cập nhật tunnel và không tự triển khai lên máy cá nhân.
 
 ## 1. Nâng cấp bản local
 
-Chạy ở thư mục gốc với Node.js 22 và Docker Compose v2. Sao lưu dữ liệu và khóa trước khi nâng cấp. Bản mới chạy migration `0004_work.sql` lúc backend khởi động.
+Chạy ở thư mục gốc với Node.js 22 và Docker Compose v2. Sao lưu dữ liệu và khóa trước khi nâng cấp. Backend tự chạy các migration còn thiếu đến `0006_studio.sql` lúc khởi động.
 
 ```powershell
 node scripts/init-env.mjs
@@ -22,6 +22,18 @@ Mở [Daylist local](http://localhost:18080). Trong **Chi tiết**, thêm mô t�
 - **Ngày của tôi** tổng hợp việc chưa xong có hạn của cá nhân và việc được giao trong các nhóm còn tham gia. Các mốc thời gian theo thiết bị.
 - **Lịch** cho phép chọn ngày, di chuyển theo tháng và kéo việc sang ngày khác. Trên di động, sửa hạn trong trình chỉnh sửa.
 - **Thùng rác** cho phép người có quyền quản lý khôi phục trong 30 ngày. Worker chạy mỗi giờ để xóa vĩnh viễn việc hết hạn cùng bình luận và thông báo liên quan. Sao lưu cũ có thể vẫn chứa nội dung đó.
+
+### Khu vườn và thú cưng
+
+Nhấn vào **Vườn của Bơ** trên ảnh bìa. Mở **Tủ đồ** để chọn mèo, thỏ hoặc cún, đổi tên và chọn phụ kiện. Nhấn **Lưu thay đổi** để dùng trên mọi thiết bị. Chạm vào thú cưng để vuốt ve. Bạn có thể tắt **Hiệu ứng** riêng trên thiết bị.
+
+Mỗi việc chỉ tặng một hoa cho người đầu tiên đánh dấu hoàn thành. Việc nhóm cũng áp dụng quy tắc này. Mở lại, xóa hoặc khôi phục việc không làm thay đổi số hoa. Mỗi kỳ của việc lặp là một việc riêng. Mỗi 5 hoa tăng một cấp. Khăn len, cúc trắng, mũ cói, vương miện và mũ sao mở lần lượt ở mốc 1, 3, 6, 10 và 20 hoa. Dùng phụ kiện không tốn hoa. Nghỉ bao lâu cũng giữ nguyên tiến độ.
+
+Biểu đồ 7 ngày dùng giờ thiết bị. Khi nâng cấp, các việc cá nhân đang hoàn thành được cộng vào tổng. Dữ liệu cũ thiếu ngày hoàn thành nên không hiện trên biểu đồ. Việc nhóm đã hoàn thành trước bản cập nhật không được gán thưởng vì không rõ người hoàn thành.
+
+**Tải bưu thiếp** tạo ảnh PNG ngay trong trình duyệt, có tên thú cưng, tổng hoa và cấp. Ảnh không chứa tên tài khoản hay nội dung công việc và không tự đăng lên mạng.
+
+**API** yêu cầu đăng nhập. `GET /api/garden` trả về vườn của tài khoản hiện tại. `PATCH /api/garden` nhận `name`, `pet` và `item`. Backend kiểm tra mốc mở khóa. Bảng `garden_blooms` dùng UUID công việc làm khóa chính, ghi cùng giao dịch cập nhật công việc và không lưu tiêu đề.
 
 ## 2. Cộng tác và WebSocket
 

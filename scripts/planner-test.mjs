@@ -1,8 +1,8 @@
 // Only run against a disposable local database with Mailpit.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-const base = 'http://localhost:18080/api'
-const mail = 'http://localhost:18025/api/v1'
+const base = 'http://localhost:' + Number(process.env.DAYLIST_TEST_PORT || 18080) + '/api'
+const mail = 'http://localhost:' + Number(process.env.DAYLIST_MAIL_TEST_PORT || 18025) + '/api/v1'
 
 function session() {
   let cookie = ''

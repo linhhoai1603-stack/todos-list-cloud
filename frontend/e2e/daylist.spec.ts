@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
+import { ipv4 } from './local'
 
 test('add, search, complete and remove a task on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('http://127.0.0.1:18080')
+  await page.goto(ipv4)
   const username = 'e2e_' + randomUUID().slice(0, 20)
   const password = randomUUID()
   const credentials = async (value: string) => {
@@ -33,7 +34,7 @@ test('add, search, complete and remove a task on mobile', async ({ page }) => {
   await page.getByRole('searchbox').fill(title.toUpperCase())
   await page.getByRole('button', { name: /Đã xong/ }).click()
   await expect(task).toHaveCount(0)
-  await page.getByRole('button', { name: /Cần làm/ }).click()
+  await page.getByRole('button', { name: /Chưa xong/ }).click()
   await task.click()
   await page.getByRole('button', { name: /Đã xong/ }).click()
   await expect(task).toBeChecked()

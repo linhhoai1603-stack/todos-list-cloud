@@ -68,7 +68,8 @@ else
     chmod 600 runtime.env
     while IFS= read -r line || [[ -n $line ]]; do
       case "$line" in
-        MFA_KEY=*|TURNSTILE_SITE_KEY=*|TURNSTILE_SECRET_KEY=*) printf '%s\n' "$line" >> .env ;;
+        SMTP_HOST=*|SMTP_FROM=*|SMTP_USERNAME=*|SMTP_PASSWORD=*|\
+        MFA_KEY=*|TURNSTILE_SITE_KEY=*|TURNSTILE_SECRET_KEY=*|CALENDAR_CLIENT_ID=*|PLANNER_AI_URL=*|PLANNER_AI_KEY=*|PLANNER_AI_MODEL=*|VAPID_PKCS8=*|VAPID_CONTACT=*) printf '%s\n' "$line" >> .env ;;
       esac
     done < runtime.env
   fi

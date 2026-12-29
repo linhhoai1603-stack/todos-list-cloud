@@ -1,3 +1,4 @@
+import { t as word, serverText } from './locale'
 export interface Todo {
   id: string
   title: string
@@ -28,11 +29,15 @@ export type Person = Account & { role: Role }
 export type Activity = { id: number; at: string; actor: string; action: string; detail: string }
 export type Profile = { mfa: boolean; email: string | null; telegram: boolean; google: boolean }
 export type Options = {
+  push?: string | null
+  ai?: boolean
+  calendar?: string | null
   mfa: boolean
   turnstile: string | null
   google: boolean
   telegram: boolean
   mail: boolean
+  mailpit_port?: number | null
 }
 export type Account = { id: string; username: string }
 export type Credentials = { code?: string; challenge?: string; username: string; password: string }
@@ -49,7 +54,12 @@ export async function request<T>(path = '', method = 'GET', data?: unknown): Pro
       signal: AbortSignal.timeout(15000),
     })
   } catch {
-    throw new Error('Mất kết nối. Hãy tải lại danh sách để kiểm tra.')
+    throw new Error(
+      word(
+        'Mất kết nối. Hãy tải lại danh sách để kiểm tra.',
+        'Connection lost. Reload the list to check.',
+      ),
+    )
   }
   if (response.status === 204) return undefined as T
   if (response.status === 401 && path === '/auth/me') return null as T
@@ -58,7 +68,10 @@ export async function request<T>(path = '', method = 'GET', data?: unknown): Pro
   }
   const payload = await response.json().catch(() => null)
   if (!response.ok || payload === null) {
-    throw new Error(payload?.error || 'Không thể xử lý yêu cầu. Hãy thử lại.')
+    throw new Error(
+      (payload?.error && serverText(payload.error, 'Please check your input and try again.')) ||
+        word('Không thể xử lý yêu cầu. Hãy thử lại.', 'Unable to process the request. Try again.'),
+    )
   }
   return payload as T
 }

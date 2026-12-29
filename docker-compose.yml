@@ -55,12 +55,19 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:?Set CORS_ORIGIN}
       RUST_LOG: ${RUST_LOG:-info}
       SMTP_HOST: ${SMTP_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-18025}
       SMTP_FROM: ${SMTP_FROM:-noreply@daylist.local}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       DAYLIST_BOT_TOKEN: ${DAYLIST_BOT_TOKEN:-}
+      CALENDAR_CLIENT_ID: ${CALENDAR_CLIENT_ID:-}
+      PLANNER_AI_URL: ${PLANNER_AI_URL:-}
+      PLANNER_AI_KEY: ${PLANNER_AI_KEY:-}
+      PLANNER_AI_MODEL: ${PLANNER_AI_MODEL:-}
+      VAPID_PKCS8: ${VAPID_PKCS8:-}
+      VAPID_CONTACT: ${VAPID_CONTACT:-}
     depends_on:
       postgres:
         condition: service_healthy

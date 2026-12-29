@@ -1,0 +1,558 @@
+/* The work area stays independent of the navigation scroll position. */
+.planner.daylist-shell {
+  --rail: clamp(214px, 18vw, 268px);
+  --surface: var(--color-white);
+  --faint: color-mix(in srgb, var(--color-pine) 5%, var(--surface));
+  width: 100%;
+  min-height: 100dvh;
+  padding: 0 max(24px, calc((100% - var(--rail) - 1060px) / 2)) 86px;
+  padding-left: calc(var(--rail) + max(24px, calc((100% - var(--rail) - 1060px) / 2)));
+}
+.daylist-shell .studio-dock {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: var(--rail);
+  overflow-y: auto;
+  background: var(--surface);
+  border: 0;
+  border-right: 1px solid var(--color-line);
+  border-radius: 0;
+  padding: 0;
+  gap: 0;
+  margin: 0;
+  box-shadow: none;
+}
+.studio-dock .brand {
+  padding: 0 26px;
+  min-height: 84px;
+  gap: 10px;
+  font-size: 25px;
+}
+.side-section {
+  padding: 0 16px 22px;
+}
+.planner .side-section h2 {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-muted);
+  padding: 10px 14px 9px;
+  margin: 0;
+}
+.side-section + .side-section {
+  border-top: 1px solid var(--color-line);
+  padding-top: 11px;
+}
+.daylist-shell .side-section button,
+.phone-options button {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  gap: 13px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-ink);
+  margin: 2px 0;
+}
+.daylist-shell .side-section button[aria-pressed='true'] {
+  background: var(--color-mint);
+  color: var(--color-pine);
+  font-weight: 700;
+}
+.side-section button:hover,
+.phone-options button:hover {
+  background: var(--faint);
+}
+.daylist-shell .side-section button svg.lucide {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.8;
+}
+.side-section button b,
+.nav-time {
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.side-view {
+  width: 100%;
+  height: 124px;
+  object-fit: cover;
+  object-position: 68% center;
+  margin-top: auto;
+  mask-image: linear-gradient(transparent, #000 62%);
+}
+.night .side-view {
+  filter: brightness(0.6) saturate(0.72);
+}
+.daylist-shell .topbar {
+  margin: 0;
+  min-height: 82px;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.daylist-shell .topbar .brand,
+.phone-bar,
+.planner .view-nav .view-more {
+  display: none;
+}
+.daylist-shell .spaces {
+  order: 0;
+  width: auto;
+  gap: 4px;
+  flex: 1;
+}
+.daylist-shell .spaces select {
+  background: transparent;
+  border-color: transparent;
+  font-size: 15px;
+  font-weight: 600;
+  padding-left: 4px;
+  max-width: min(280px, 40vw);
+  flex: initial;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.daylist-shell .spaces select:hover {
+  border-color: var(--color-line);
+}
+.daylist-shell .cover {
+  min-height: 148px;
+  border-radius: 22px;
+}
+.daylist-shell .cover > div {
+  padding: 16px 28px;
+  width: 56%;
+}
+.daylist-shell .cover h1 {
+  font-size: clamp(26px, 2.4vw, 34px);
+  letter-spacing: -0.04em;
+  line-height: 1.26;
+  margin: 5px 0 10px;
+}
+.daylist-shell .cover > div span {
+  text-transform: none;
+}
+.daylist-shell .cover > div span,
+.daylist-shell .cover > div p {
+  font-size: 14px;
+}
+.daylist-shell .cover > div progress {
+  height: 6px;
+  display: block;
+  margin-top: 8px;
+}
+.daylist-shell .garden-entrance {
+  width: min(48%, 428px);
+}
+.daylist-shell .garden-entrance .garden-tag {
+  bottom: 9px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.daylist-shell .view-nav {
+  margin: 16px 0;
+  gap: 4px;
+}
+.daylist-shell .view-nav button {
+  padding: 9px 10px;
+  gap: 7px;
+  min-height: 40px;
+  font-size: 14px;
+}
+.daylist-shell .quick {
+  padding: 7px 8px 7px 18px;
+  gap: 8px;
+  border-radius: 16px;
+  box-shadow: 0 3px 9px #143e3206;
+}
+.daylist-shell .quick:focus-within,
+.daylist-shell .search:focus-within {
+  border-color: var(--color-pine);
+  box-shadow: 0 0 0 3px var(--color-mint);
+}
+.daylist-shell :is(.quick, .search) input:focus {
+  outline: none;
+}
+.daylist-shell :is(.quick, .search) input::placeholder {
+  color: var(--color-muted);
+  opacity: 1;
+}
+.daylist-shell .quick input {
+  font-size: 16px;
+  height: 42px;
+}
+.daylist-shell .quick .secondary {
+  border: 0;
+}
+.daylist-shell .tools {
+  margin: 14px 0;
+  gap: 10px;
+}
+.daylist-shell .tools input {
+  color: var(--color-ink);
+}
+.result-count {
+  color: var(--color-muted);
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+.daylist-shell .tabs button {
+  font-size: 14px;
+  padding: 9px 11px;
+}
+.daylist-shell .tabs small {
+  font-size: 12px;
+}
+.daylist-shell .panel {
+  border-radius: 18px;
+}
+.daylist-shell .task:not(.board .task) {
+  padding: 13px 16px;
+  gap: 10px;
+}
+.task:not(.board .task):hover {
+  background: var(--faint);
+}
+.daylist-shell .task-content strong {
+  font-size: 16px;
+}
+.daylist-shell .metadata {
+  font-size: 12px;
+}
+.daylist-shell .task-actions select {
+  font-size: 13px;
+  min-height: 34px;
+}
+.daylist-shell .task-actions .icon-btn:last-child:hover {
+  background: #fee7dd;
+  color: #972c26;
+}
+.daylist-shell .heat-grid {
+  grid-template-columns: repeat(26, minmax(16px, 1fr));
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 4px;
+}
+.daylist-shell .heat-grid button {
+  max-height: none;
+}
+.daylist-shell .heat-grid button:focus-visible {
+  outline: 3px solid var(--color-pine);
+}
+.daylist-shell dialog:has(.save-task) {
+  scroll-padding-bottom: 88px;
+}
+.repeat-options summary {
+  cursor: pointer;
+  color: var(--color-pine);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 8px 0;
+}
+.repeat-options[open] summary {
+  margin-bottom: 8px;
+}
+.edit-grid .save-task {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  box-shadow:
+    0 12px 0 12px var(--surface),
+    0 -6px 14px var(--surface);
+}
+.daylist-shell .toast {
+  z-index: 8;
+}
+@media (min-width: 901px) and (max-width: 1150px) {
+  .daylist-shell .view-nav button {
+    font-size: 13px;
+    padding: 9px 7px;
+  }
+  .daylist-shell .view-nav button:not(.ml-auto) svg {
+    display: none;
+  }
+  .daylist-shell .tools {
+    flex-wrap: wrap;
+  }
+  .daylist-shell .tabs {
+    order: 3;
+    width: 100%;
+  }
+  .daylist-shell .board .task-actions {
+    gap: 2px;
+    padding-left: 0;
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 900px) {
+  .planner.daylist-shell {
+    padding: 0 16px calc(100px + env(safe-area-inset-bottom));
+    --rail: 0px;
+  }
+  .daylist-shell .studio-dock {
+    display: none;
+  }
+  .daylist-shell .topbar .brand {
+    display: flex;
+    margin-right: 0;
+    flex-shrink: 0;
+  }
+  .daylist-shell .topbar {
+    min-height: 64px;
+  }
+  .daylist-shell .topbar .brand img {
+    width: 30px;
+  }
+  .daylist-shell .topbar .brand span {
+    display: none;
+  }
+  .daylist-shell .spaces select {
+    max-width: 180px;
+    flex: 1;
+    font-size: 14px;
+  }
+  .phone-bar {
+    position: fixed;
+    inset: auto 0 0;
+    display: flex;
+    z-index: 7;
+    background: var(--surface);
+    border-top: 1px solid var(--color-line);
+    box-shadow: 0 -4px 18px #16362b08;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+  }
+  .phone-bar button {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 54px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border-radius: 13px;
+    color: var(--color-muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .phone-bar button svg.lucide {
+    width: 21px;
+    height: 21px;
+  }
+  .phone-bar .nav-time {
+    position: absolute;
+    top: -11px;
+    padding: 1px 5px;
+    background: var(--surface);
+    border-radius: 5px;
+    font-size: 11px;
+  }
+  .phone-bar b {
+    position: absolute;
+    right: 9%;
+    top: 0;
+    color: white;
+    background: #a5412e;
+    border-radius: 16px;
+    padding: 0 5px;
+  }
+  .phone-bar .phone-create svg.lucide {
+    background: var(--color-pine);
+    color: var(--surface);
+    width: 46px;
+    height: 46px;
+    padding: 10px;
+    border-radius: 16px;
+  }
+  .daylist-shell .view-nav .view-extra,
+  .daylist-shell .view-nav .ml-auto {
+    display: none;
+  }
+  .daylist-shell .view-nav .view-more {
+    display: flex;
+  }
+  .daylist-shell .view-nav {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr 0.72fr 1fr;
+    margin: 8px 0;
+    gap: 2px;
+  }
+  .daylist-shell .view-nav button {
+    padding: 6px 1px;
+    flex-direction: row;
+    min-width: 0;
+    font-size: 13px;
+    gap: 5px;
+    white-space: normal;
+  }
+  .daylist-shell .toast {
+    bottom: calc(78px + env(safe-area-inset-bottom));
+  }
+  .daylist-shell .heat-grid {
+    grid-template-columns: repeat(26, 28px);
+    gap: 4px;
+  }
+  .daylist-shell .heat-grid button {
+    border-radius: 5px;
+  }
+  .daylist-shell .cover > div {
+    padding: 16px 20px;
+  }
+  .daylist-shell .tools {
+    flex-wrap: wrap;
+  }
+  .daylist-shell .tabs {
+    order: 3;
+    width: 100%;
+  }
+}
+@media (max-width: 600px) {
+  .planner.daylist-shell {
+    padding-inline: 12px;
+  }
+  .daylist-shell .topbar {
+    gap: 4px;
+    min-height: 58px;
+  }
+  .daylist-shell .topbar .secondary {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+  }
+  .daylist-shell .topbar .icon-btn {
+    width: 33px;
+  }
+  .daylist-shell .spaces select {
+    padding: 6px 0;
+    font-size: 13px;
+  }
+  .daylist-shell .cover {
+    min-height: 116px;
+    border-radius: 17px;
+  }
+  .daylist-shell .cover > div {
+    padding: 13px 0 13px 14px;
+    width: 55%;
+  }
+  .daylist-shell .cover > div span,
+  .daylist-shell .cover > div p {
+    font-size: 12px;
+  }
+  .daylist-shell .cover h1 {
+    font-size: clamp(20px, 5.6vw, 25px);
+    margin: 3px 0 6px;
+  }
+  .daylist-shell .cover > div progress {
+    width: 85%;
+  }
+  .daylist-shell .garden-entrance {
+    width: 46%;
+  }
+  .daylist-shell .garden-entrance .garden-tag {
+    padding: 4px 7px;
+    bottom: 5px;
+    font-size: 11px;
+    max-width: 94%;
+  }
+  .daylist-shell .quick {
+    padding: 5px;
+    gap: 3px;
+  }
+  .daylist-shell .quick input {
+    font-size: 16px;
+    padding-left: 7px;
+  }
+  .daylist-shell .quick .secondary {
+    padding: 6px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .daylist-shell .quick .primary {
+    padding: 10px;
+  }
+  .daylist-shell .tools {
+    margin: 10px 0;
+    gap: 7px;
+  }
+  .daylist-shell .tabs {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    justify-content: space-between;
+    overflow: visible;
+    gap: 0;
+  }
+  .daylist-shell .tabs button {
+    font-size: 12px;
+    padding: 8px 5px;
+  }
+  .daylist-shell .task:not(.board .task) {
+    padding: 10px 9px;
+    gap: 1px 5px;
+  }
+  .daylist-shell .task-content strong {
+    font-size: 15px;
+  }
+  .daylist-shell .task-actions {
+    gap: 6px;
+    padding-left: 38px;
+  }
+  .daylist-shell .task-actions .icon-btn {
+    height: 39px;
+    width: 39px;
+  }
+  .daylist-shell .metadata {
+    margin-top: 4px;
+  }
+  .daylist-shell .studio-card {
+    border-radius: 18px;
+  }
+  .daylist-shell .view-nav button svg {
+    display: none;
+  }
+  .daylist-shell .field,
+  .daylist-shell .search input {
+    font-size: 16px;
+  }
+}
+@media (max-width: 365px) {
+  .daylist-shell .tabs button {
+    padding: 7px 2px;
+    font-size: 11.5px;
+  }
+  .daylist-shell .phone-bar button {
+    font-size: 11px;
+  }
+  .daylist-shell .quick .secondary svg {
+    display: none;
+  }
+  .daylist-shell .topbar .brand {
+    display: none;
+  }
+  .daylist-shell .view-nav button {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .daylist-shell *,
+  .daylist-shell *::before,
+  .daylist-shell *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@media (max-width: 365px) {
+  .daylist-shell .garden-prefix {
+    display: none;
+  }
+}
