@@ -299,6 +299,12 @@ function Space({
   const [busy, setBusy] = useState(false)
   const [drag, setDrag] = useState('')
   const [loaded, setLoaded] = useState(false)
+  const [refocus, setRefocus] = useState(false)
+  useEffect(() => {
+    if (!refocus || busy || !loaded) return
+    if (document.activeElement === document.body) quickInput.current?.focus()
+    setRefocus(false)
+  }, [refocus, busy, loaded])
   const [writes, setWrites] = useState(0)
   const role = people.find((p) => p.id === account.id)?.role || team?.role || 'admin'
   const manage = role !== 'member'
@@ -618,7 +624,7 @@ function Space({
                     ).then(() => {
                       setTitle('')
                       clear()
-                      requestAnimationFrame(() => quickInput.current?.focus())
+                      setRefocus(true)
                     }),
                   )
                 else open()
