@@ -47,6 +47,21 @@ Nginx trả `todo-edge ready`. Hai lần gọi `/health` cần trả `{"postgres
 
 Tunnel `daylist-tunnel` tự chạy cùng `todo-edge`. Không cần tạo lại tunnel, đổi DNS hay chạy `vagrant provision` mỗi lần mở máy.
 
+### Lịch việc hằng ngày
+
+Trong **Cá nhân → Danh sách**, chọn **Hằng ngày** cạnh **Chi tiết**. Nhập mỗi dòng một việc, tối đa 50 việc khác nhau, rồi chọn **Lưu lịch**. Để tắt, xóa hết các dòng và chọn **Tắt lịch**. Việc đã tạo vẫn được giữ lại.
+
+Chọn thứ, giờ tạo và khoảng ngày nếu cần. Lịch mới chạy sớm nhất từ ngày mai, mặc định lúc 0h theo giờ Việt Nam. Backend kiểm tra mỗi 5 giây, kể cả khi bạn đóng trình duyệt. Nếu máy chủ tắt qua nhiều ngày, khi chạy lại máy chỉ tạo bộ việc của ngày hiện tại. Lịch này độc lập với tùy chọn lặp sau khi hoàn thành trong **Chi tiết**.
+
+### Phase 13–16
+
+| Phase | Thử trên giao diện |
+| --- | --- |
+| 13 · Lịch cá nhân | Trong **Hằng ngày**, bật chuyển việc chưa xong để gia hạn việc do lịch tạo tới 23:59 ngày chạy tiếp theo, giữ ghi chú, không nhân bản. Việc đã hoàn thành sẽ có bản mới. **Ngày của tôi** tổng hợp tối đa 3 việc ưu tiên đã quá hạn hoặc đến hạn hôm nay. |
+| 14 · Lập kế hoạch | Nhập “Học AWS lúc 8h tối mai” để xem hạn trước khi nhấn Enter. Mở **Hằng ngày → Mẫu công việc** để lưu nhiều dòng hoặc thêm ngay mà không bật lịch. Trong **Lịch** cá nhân, chọn ngày, mở **Xếp lịch 30 phút**, chọn việc và nhấn khung giờ. Kéo để chuyển, nhấn lại để bỏ. Khung giờ và nhập nhanh dùng giờ thiết bị. |
+| 15 · Phần thưởng | Vào **Nhà thú cưng**. Mỗi hoa thưởng 10 DayCoin, mỗi phiên tập trung hoàn tất thêm 5. Số dư bao gồm tiến độ cũ. Hoàn thành lại cùng việc không sinh thêm xu. Không quy đổi tiền thật. |
+| 16 · Đảo của tôi | Chọn 1 trong 6 ô, mua đồ hoặc chuyển đồ đã mua miễn phí. Đồ thay thế trở về kho. Sở hữu đủ 6 món để nhận huy hiệu Kiến trúc sư. |
+
 ## 2. Tắt website và giữ dữ liệu
 
 Lệnh sau làm website công khai ngừng phục vụ. Dừng edge trước và database cuối cùng.

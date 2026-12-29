@@ -1,4 +1,6 @@
 import './planner.css'
+import { parseGoal } from './Assistant'
+import { DailyList } from './DailyList'
 import { t as word, english as englishLang } from './locale'
 import { useUpdates, Calendar, Trash, MyDay, Thread, Inbox } from './Workspace'
 import { CalendarDays, CalendarCheck, MessageCircle } from 'lucide-react'
@@ -283,6 +285,7 @@ function Space({
   const [people, setPeople] = useState<Person[]>([])
   const [history, setHistory] = useState<Activity[]>([])
   const [title, setTitle] = useState('')
+  const capture = parseGoal(title)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const [priority, setPriority] = useState('')
@@ -603,7 +606,14 @@ function Space({
                 if (title.trim())
                   run(
                     write(
-                      () => tasks(id).create({ title }),
+                      () => {
+                        const parsed = capture
+                        return tasks(id).create(
+                          parsed.due && parsed.title
+                            ? { title: parsed.title, due_at: new Date(parsed.due).toISOString() }
+                            : { title },
+                        )
+                      },
                       word('Đã thêm việc.', 'Task added.'),
                     ).then(() => {
                       setTitle('')
@@ -623,6 +633,7 @@ function Space({
                 placeholder={word('Thêm việc mới…', 'Add a task…')}
                 onChange={(e) => setTitle(e.target.value)}
               />
+              {!team && <DailyList reload={load} notify={setNotice} />}
               <button type="button" className="secondary" onClick={() => open()}>
                 <SlidersHorizontal />
                 {word('Chi tiết', 'Details')}
@@ -636,6 +647,11 @@ function Space({
                 <span className="hidden sm:inline">{word('Thêm', 'Add')}</span>
               </button>
             </form>
+          )}
+          {manage && title && capture.due && capture.title && (
+            <p className="px-3 py-1 text-sm text-muted">
+              {word('Hạn dự kiến', 'Detected deadline')} · {new Date(capture.due).toLocaleString()}
+            </p>
           )}
           <div className="tools">
             <label className="search">
@@ -775,6 +791,7 @@ function Space({
       {view === 'day' && <MyDay version={version} open={jump} />}
       {view === 'calendar' && (
         <Calendar
+          personal={!team}
           items={items}
           manage={manage}
           open={setThread}

@@ -9,6 +9,7 @@ import {
   Trophy,
   Check,
 } from 'lucide-react'
+import { Island } from './Island'
 import { Companion, Evolution } from './GardenArt'
 import { level } from './postcard'
 import type { Habitat, Ready } from './studio'
@@ -167,6 +168,7 @@ export function House({ s }: { s: Ready }) {
   const stage = stages.filter(([n]) => n <= current).slice(-1)[0]
   return (
     <div className="studio-grid">
+      <Island s={s} />
       <section className="studio-card">
         <h2>
           {t('Nhà của', 'Home of')} {pet.name}

@@ -1,9 +1,12 @@
 mod auth;
+mod blocks;
 mod cache;
 mod collaboration;
+mod daily;
 mod garden;
 mod handlers;
 mod identity;
+mod island;
 mod models;
 mod push;
 mod reminders;
@@ -11,6 +14,7 @@ mod security;
 mod studio;
 mod teams;
 mod telemetry;
+mod templates;
 
 use std::{env, time::Duration};
 
@@ -79,6 +83,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     telemetry::start(state.clone()).await?;
     let worker = tokio::spawn(reminders::worker(state.clone()));
+    let daily_worker = tokio::spawn(daily::worker(state.clone()));
     let push_worker = tokio::spawn(push::worker(state.clone()));
     let events = tokio::spawn(collaboration::listen(state.clone()));
     let cleanup = tokio::spawn(collaboration::cleanup(db.clone()));
@@ -133,6 +138,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/auth/me", get(auth::me))
         .route("/health", get(handlers::health))
         .route("/live", get(|| async { "ok" }))
+        .route("/api/island", get(island::read).post(island::place))
+        .route("/api/blocks", get(blocks::list).post(blocks::save))
+        .route("/api/templates", get(templates::list).post(templates::save))
+        .route(
+            "/api/templates/{id}",
+            axum::routing::post(templates::apply).delete(templates::remove),
+        )
+        .route("/api/routine", get(daily::settings).post(daily::save))
+        .route("/api/daily", get(daily::list).post(daily::save))
         .route("/api/todos", get(handlers::list).post(handlers::create))
         .route(
             "/api/todos/{id}",
@@ -153,6 +167,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     events.abort();
     cleanup.abort();
     worker.abort();
+    daily_worker.abort();
     push_worker.abort();
     db.close().await;
     Ok(())

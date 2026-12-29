@@ -192,6 +192,27 @@ test('optional integrations use explicit actions and mock providers only', async
   await expect(page.getByLabel('Việc đồng bộ')).toContainText('Workshop')
 })
 
+test('personal daily list saves unique lines, waits until midnight and can be disabled', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const lines = page.getByLabel('Mỗi dòng một việc')
+  await button('Hằng ngày').click()
+  await lines.fill('Đọc sách\n Đi bộ \nĐọc sách')
+  await button('Lưu lịch').click()
+  await expect(lines).toBeHidden()
+  await page.reload()
+  await button('Hằng ngày').click()
+  await expect(lines).toHaveValue('Đọc sách\nĐi bộ')
+  await lines.clear()
+  await button('Tắt lịch').click()
+  await expect(lines).toBeHidden()
+  await expect(page.locator('.task')).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  expect(await (await page.request.get(url + '/api/daily')).json()).toEqual([])
+})
+
 test('quick entry keeps focus and navigation leaves the first task visible', async ({ page }) => {
   const entry = page.getByLabel('Việc mới', { exact: true })
   await entry.fill('Mua hoa')
@@ -201,14 +222,14 @@ test('quick entry keeps focus and navigation leaves the first task visible', asy
   await expect(entry).toBeFocused()
   const rail = page.locator('.studio-dock')
   await expect(rail).toBeVisible()
-  expect(await task.evaluate(el => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(
-    await rail.evaluate(el => el.getBoundingClientRect().right),
+  expect(await task.evaluate((el) => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(
+    await rail.evaluate((el) => el.getBoundingClientRect().right),
   )
   await page.setViewportSize({ width: 390, height: 844 })
   const bar = page.locator('.phone-bar')
   await expect(bar).toBeVisible()
-  expect(await task.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
-    await bar.evaluate(el => el.getBoundingClientRect().top),
+  expect(await task.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
+    await bar.evaluate((el) => el.getBoundingClientRect().top),
   )
   await bar.getByText('Khác').click()
   await page.getByRole('button', { name: 'Thói quen', exact: true }).click()
@@ -216,4 +237,57 @@ test('quick entry keeps focus and navigation leaves the first task visible', asy
   await day.focus()
   await page.keyboard.press('Tab')
   await expect(day).not.toBeFocused()
+})
+
+test('custom routine, reusable template, quick capture and independent time blocks', async ({
+  page,
+}) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Hằng ngày').click()
+  await page.getByLabel('Mỗi dòng một việc').fill('Đi bộ\nTưới cây')
+  await button('CN').click()
+  await page.getByLabel('Giờ tạo').fill('06:30')
+  await page.getByLabel(/Chuyển việc chưa xong/).check()
+  await button('Lưu lịch').click()
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await button('Hằng ngày').click()
+  await expect(button('CN')).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByLabel('Giờ tạo')).toHaveValue('06:30')
+  await page.getByText(/Mẫu công việc/).click()
+  await page.getByPlaceholder('Tên mẫu').fill('Buổi sáng')
+  await button('Lưu mẫu').click()
+  await button('Thêm ngay').click()
+  await expect(page.locator('.task')).toHaveCount(2)
+  const field = page.getByLabel('Việc mới', { exact: true })
+  await field.fill('Học AWS lúc 8h tối mai')
+  await field.press('Enter')
+  await expect(page.getByRole('checkbox', { name: 'Học AWS', exact: true })).toBeVisible()
+  await button('Lịch').click()
+  await page.getByText('Xếp lịch 30 phút').click()
+  await page.getByLabel('Việc cần xếp').selectOption({ label: 'Học AWS' })
+  await button('07:30').click()
+  await expect(page.getByRole('button', { name: /07:30.*Học AWS/ })).toBeVisible()
+  const todos = await (await page.request.get(url + '/api/todos')).json()
+  expect(
+    new Date(todos.find((x: { title: string }) => x.title === 'Học AWS').due_at).getHours(),
+  ).toBe(20)
+})
+
+test('one bloom funds a permanent island purchase, moving it is free', async ({ page }) => {
+  const entry = page.getByLabel('Việc mới', { exact: true })
+  await entry.fill('Chăm cây')
+  await entry.press('Enter')
+  const task = page.getByRole('checkbox', { name: 'Chăm cây' })
+  await task.click()
+  await expect(task).toBeChecked()
+  await page.getByRole('button', { name: 'Nhà thú cưng', exact: true }).click()
+  await expect(page.getByText('10 DayCoin', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: /Dừa biển.*Mua/ }).click()
+  await expect(page.getByText('0 DayCoin', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '2', exact: true }).click()
+  await page.getByRole('button', { name: /Dừa biển.*Đặt vào ô/ }).click()
+  await expect(page.getByText('Cất Dừa biển')).toBeVisible()
+  expect((await (await page.request.get(url + '/api/island')).json()).items).toEqual([
+    { item: 'palm', position: 1 },
+  ])
 })

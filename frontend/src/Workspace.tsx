@@ -167,6 +167,29 @@ export function MyDay({ version, open }: { version: number; open: Open }) {
         )}
       </p>
       {error && <p role="alert">{error}</p>}
+      <div className="my-4 rounded-xl bg-mint p-4">
+        <h3 className="font-bold">
+          {word('Bản tin sáng · 3 việc ưu tiên', 'Morning briefing · Top 3')}
+        </h3>
+        {rows
+          .filter((r) => Date.parse(r.due_at) < +midnight)
+          .sort(
+            (a, b) =>
+              Number(b.priority === 'urgent') - Number(a.priority === 'urgent') ||
+              Number(b.priority === 'high') - Number(a.priority === 'high') ||
+              Date.parse(a.due_at) - Date.parse(b.due_at),
+          )
+          .slice(0, 3)
+          .map((r) => (
+            <button className="feed-row" key={r.id} onClick={() => open(r.workspace, r.id)}>
+              {r.title}
+              <small>{dateLabel(r.due_at)}</small>
+            </button>
+          ))}
+        {!rows.some((r) => Date.parse(r.due_at) < +midnight) && (
+          <p>{word('Hôm nay không có hạn cần xử lý.', 'Nothing due today.')}</p>
+        )}
+      </div>
       {[
         word('Quá hạn', 'Overdue'),
         word('Còn lại hôm nay', 'Later today'),
@@ -359,7 +382,9 @@ export function Thread({
   )
 }
 
+import { TimeBlocks } from './TimeBlocks'
 export function Calendar({
+  personal,
   items,
   manage,
   open,
@@ -368,6 +393,7 @@ export function Calendar({
   items: Todo[]
   manage: boolean
   open: (id: string) => void
+  personal: boolean
   reschedule: (t: Todo, due: string) => void
 }) {
   const [date, select] = useState(new Date())
@@ -468,6 +494,7 @@ export function Calendar({
           )}
         </p>
       )}
+      {personal && <TimeBlocks date={date} items={items} />}
       {selected.map((t) => (
         <button key={t.id} className="feed-row" onClick={() => open(t.id)}>
           <strong>{t.title}</strong>
